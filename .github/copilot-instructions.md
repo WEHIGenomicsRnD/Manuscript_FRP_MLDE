@@ -142,11 +142,11 @@ micromamba activate .micromamba/envs/mlde_gpu
 ### DO:
 ✅ **Activate environment** in terminal before running Python scripts
 ✅ **Check environment activation** with `which python` to verify correct Python interpreter
-✅ **Follow PEP 8** for Python code (see [python_conventions.instructions.md](./.github/instructions/python_conventions.instructions.md)) 
+✅ **Follow PEP 8** for Python code — see [.github/instructions/python_conventions.instructions.md](./.github/instructions/python_conventions.instructions.md) for complete guidelines, type hints, and docstring conventions 
 ✅ **Include type hints** for all function parameters and return values
 ✅ **Write comprehensive docstrings** following PEP 257 (Google/NumPy style preferred)
 ✅ **Use absolute paths** in shell scripts and Python for HPC environments
-✅ **Set `set -euo pipefail`** at the start of all bash scripts for safety
+✅ **Set `set -euo pipefail`** at the start of all bash scripts for safety — see [.github/instructions/shell.instructions.md](./.github/instructions/shell.instructions.md) for SLURM-specific patterns and error handling
 ✅ **Organize notebook outputs** in `input/` and `output/` and `artifacts/` subdirectories
 ✅ **Figure generation** Use the layout at scripts/utils/seaborn_plot_style.py. Save figures in `artifacts/` with descriptive names
 ✅ **Use CSV** for tabular data (compressed with gzip when large)
@@ -215,6 +215,10 @@ SeqIO.write(records, "output.fasta", "fasta")
 - **Requires activated environment** with GPU access (run in SLURM job or on GPU-enabled machine)
 
 ### SLURM Script Pattern
+
+For complete SLURM guidelines including environment activation, error handling, logging, job monitoring, and a full working example, see [.github/instructions/shell.instructions.md](./.github/instructions/shell.instructions.md#slurm-script-structure).
+
+Minimal template:
 ```bash
 #!/bin/bash
 #SBATCH --partition=gpuq              # or 'regular' for CPU
@@ -248,7 +252,22 @@ python script.py --arg value
 6. **Results/Visualization**: Plots and tables to be saved to `artifacts/`
 7. **Output saving**: Write results to `output/` directory
 
-Use the layout at scripts/utils/seaborn_plot_style.py when generating figures
+**Markdown guidelines**: Follow [.github/instructions/markdown.instructions.md](./.github/instructions/markdown.instructions.md) for heading levels, links, code blocks, line length, and front matter structure.
+
+**Figure styling**: Use the layout at `scripts/utils/seaborn_plot_style.py` when generating figures
+---
+
+## Reference Materials
+
+### Instruction Files
+- [.github/instructions/python_conventions.instructions.md](./.github/instructions/python_conventions.instructions.md) — Python style, type hints, docstrings, edge cases, testing
+- [.github/instructions/shell.instructions.md](./.github/instructions/shell.instructions.md) — Bash best practices, error handling, SLURM scripts with examples
+- [.github/instructions/markdown.instructions.md](./.github/instructions/markdown.instructions.md) — Markdown formatting, front matter, validation for documentation
+- [.github/instructions/code-review-generic.instructions.md](./.github/instructions/code-review-generic.instructions.md) — Code review principles (security, testing, performance, architecture)
+
+### Prompt Files
+- [.github/prompts/doc-comments.prompt.md](./.github/prompts/doc-comments.prompt.md) — Use this prompt to update API documentation comments (cleanup mode available)
+
 ---
 
 ## Where to Look First
