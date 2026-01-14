@@ -4,16 +4,15 @@
 [![PyTorch](https://img.shields.io/badge/PyTorch-2.5-ee4c2c.svg)](https://pytorch.org/)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
-Repository for the research manuscript on **machine learning-directed evolution (MLDE)** of fluorescent red protein variants, specifically miRFPnano3 optimization.
+Repository for the research manuscript on **machine learning-directed evolution (MLDE)** of fluorescent red protein variants, specifically miRFP670nano3 optimization.
 
 ## Overview
 
 This project implements an iterative directed evolution workflow that combines:
 
 - **Bayesian Optimization** with Gaussian Processes (GPyTorch/BoTorch) to guide variant selection
-- **Protein Language Models** (ESM3) for sequence embedding generation and fitness prediction
-- **Structure-Based Analysis** (FoldX) for protein stability prediction
-- **Multi-Round Selection** with experimental validation to iteratively improve protein fitness
+- **Protein Language Models** for sequence embedding generation and fitness prediction
+- **Active Learning** with experimental validation to iteratively improve protein fitness
 
 The workflow enables efficient exploration of protein sequence space through active learning, reducing the number of experimental tests required to identify improved variants.
 
@@ -46,7 +45,7 @@ The workflow enables efficient exploration of protein sequence space through act
 
 4. **Install as Jupyter kernel** (optional, for notebook execution):
    ```bash
-   python -m ipykernel install --user --name=mlde_gpu --display-name="MLDE GPU"
+   python -m ipykernel install --user --name=mlde_gpu --display-name="mlde_gpu"
    ```
 
 ## Project Structure

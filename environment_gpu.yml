@@ -29,7 +29,8 @@ dependencies:
   - torchaudio
   - pip
   - pip:
-      - fair-esm  # Install via pip to avoid version conflicts
+      - esm  # ems3
       - pymoo>=0.6.0
+      #- fair-esm Tom Hill used ESM2
 
 # Install as micromamba create -p /vast/projects/G000448_Protein_Design/Repos/Manuscript_FRP_MLDE/.micromamba/envs/mlde_gpu -f environment_gpu.yml
