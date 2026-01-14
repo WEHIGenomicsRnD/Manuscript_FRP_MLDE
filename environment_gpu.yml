@@ -1,0 +1,35 @@
+name: mlde_gpu
+channels:
+  - pytorch
+  - nvidia
+  - conda-forge
+dependencies:
+  - python >=3.11,<3.12
+  - pytorch-cuda=12.1  # For GPU support on Linux HPC
+  - pytorch >=2.5,<3.0
+  - gpytorch
+  - botorch
+  - numpy
+  - pandas
+  - scikit-learn
+  - abnumber
+  - pyarrow
+  - tqdm
+  - rich
+  - matplotlib
+  - seaborn
+  - jupyter
+  - ipykernel
+  - pydantic
+  - ruff
+  - biopython
+  - plotly
+  - pytest
+  - torchvision
+  - torchaudio
+  - pip
+  - pip:
+      - fair-esm  # Install via pip to avoid version conflicts
+      - pymoo>=0.6.0
+
+# Install as micromamba create -p /vast/projects/G000448_Protein_Design/Repos/Manuscript_FRP_MLDE/.micromamba/envs/mlde_gpu -f environment_gpu.yml

@@ -1,0 +1,13 @@
+import matplotlib.pyplot as plt
+import seaborn as sns
+
+
+def set_global_plot_style():
+    """Set global plot style for all notebooks."""
+    sns.set_theme(style="whitegrid", context="notebook", font_scale=1.2)
+    plt.rcParams["figure.dpi"] = 300  # Set higher resolution for plots
+    plt.rcParams["axes.labelsize"] = 16
+    plt.rcParams["axes.labelweight"] = "bold"
+    plt.rcParams["xtick.labelsize"] = 14
+    plt.rcParams["ytick.labelsize"] = 14
+    plt.grid(True, linestyle="--", alpha=0.5)
