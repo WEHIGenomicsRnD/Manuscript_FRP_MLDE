@@ -26,16 +26,45 @@ The goal is to optimize protein fitness through iterative rounds of mutation sel
 ```
 ├── notebooks/                          # All analysis notebooks organized by workflow
 │   ├── embedding_generation/           # ESM3 embedding extraction & fitness prediction
+│   │   ├── *.ipynb                     # Analysis notebooks
+│   │   ├── input/                      # Input FASTA sequences
+│   │   ├── output/                     # Generated embeddings and scores
+│   │   └── src/                        # Python scripts and SLURM jobs
 │   ├── foldX_mut_scan/                 # FoldX stability analysis workflows
+│   │   ├── *.ipynb                     # FoldX analysis notebooks
+│   │   ├── input/                      # Structure files and position lists
+│   │   ├── output/                     # FoldX mutation scores
+│   │   └── src/                        # SLURM scripts for FoldX runs
 │   ├── initalisation/                  # Initial candidate selection (Round 0)
-│   ├── mlde_rounds/                    # Iterative MLDE rounds
-│   │   ├── round1/, round2/, ...       # Each round's analysis & selection
+│   │   ├── select_initialisation.ipynb # Candidate selection workflow
+│   │   ├── input/                      # Hotspot data
+│   │   ├── output/                     # Selected initial mutants
+│   │   └── src/                        # Supporting scripts
+│   ├── mlde_rounds/                    # Iterative MLDE rounds (2-5)
+│   │   ├── round2/, round3/, ...       # Each round's BO analysis
+│   │   │   ├── rnd*_BO.ipynb           # Bayesian optimization notebook
+│   │   │   ├── output/                 # Selected candidates for next round
+│   │   │   └── src/                    # Supporting scripts
 │   ├── interpret_model/                # Model interpretation & visualization
-│   └── */src/                          # Python scripts and shell scripts for each workflow
-│       └── *.sh                        # SLURM batch scripts for HPC execution
-├── data/                               # Processed datasets
-│   └── foldX/                          # FoldX output data
-├── scripts/                            # Standalone utility scripts (currently empty)
+│   │   ├── *.ipynb                     # Analysis and interpretation notebooks
+│   │   └── data/                       # Input data for interpretation
+│   └── experiments/                    # Experimental results organized by campaign
+│       ├── cfps/                       # Cell-free protein synthesis experiments
+│       │   ├── 250626_Rnd1_miRFPnano3/ # Round 1 experiments
+│       │   ├── 250730_Rnd2_miRFPnano3/ # Round 2 experiments
+│       │   ├── 250829_Rnd3_miRFPnano3/ # Round 3 experiments
+│       │   ├── 251002_Rnd4_miRFPnano3/ # Round 4 experiments
+│       │   └── 251107_Rnd5_miRFPnano3/ # Round 5 experiments
+│       └── optimisation/               # Optimization experiments (cofactor titration, etc.)
+├── data/                               # Processed datasets and results
+│   ├── mlde/                           # MLDE round data and summaries
+│   │   ├── summary_weighted_activity.csv
+│   │   └── mlde_rounds/                # Processed data for each round
+│   ├── foldX/                          # FoldX mutation analysis results
+│   ├── sequences/                      # Reference sequences (FASTA)
+│   └── structure/                      # Reference structures (PDB)
+├── scripts/                            # Standalone utility scripts
+│   └── utils/                          # Shared utilities (plotting, formatting)
 ├── environment_gpu.yml                 # Conda/micromamba environment (PyTorch, ESM, BoTorch)
 └── .github/
     └── instructions/                   # Coding conventions
@@ -57,45 +86,76 @@ Each workflow folder follows this structure:
 
 ### Python Environment
 - **Environment file**: `environment_gpu.yml`
-- **Location**: `/vast/projects/G000448_Protein_Design/Repos/Manuscript_FRP_MLDE/.micromamba/envs/mlde_gpu`
+- **Path**: `/vast/projects/G000448_Protein_Design/Repos/Manuscript_FRP_MLDE/.micromamba/envs/mlde_gpu`
 - **Create with**: `micromamba create -p <path> -f environment_gpu.yml`
 - **Activate**: `micromamba activate <path>`
-- The environment is used as Jupyter kernel and for SLURM jobs.
+- Activate this environment before running any scripts or notebooks.
 
 ### Key Dependencies
 - **PyTorch**: Deep learning framework (GPU-enabled with CUDA 12.1)
 - **BoTorch/GPyTorch**: Bayesian optimization and Gaussian Processes
-- **fair-esm**: ESM2 or ESM3 protein language model (installed via pip)
+- **esm**: ESM3 or ESM2 protein language model
 - **Biopython**: Sequence manipulation and FASTA I/O
 - **pandas/numpy**: Data processing
 - **scikit-learn**: ML utilities and PCA
-- **matplotlib/seaborn/plotly**: Visualization
+- **matplotlib/seaborn**: Visualization
 
 ### HPC Environment
 - **Scheduler**: SLURM
 - **GPU partition**: `gpuq` with P100 and A30 GPUs
 - **Scratch space**: `/vast/scratch/users/brown.d/`
-- **Project space**: `/vast/projects/G000448_Protein_Design/`
+- **Project space**: `/vast/projects/G000448_Protein_Design/Repos/Manuscript_FRP_MLDE/`
 - **Module system**: Uses `module load micromamba`
+
+## Environment Activation
+
+### For Jupyter Notebooks
+- **No manual activation needed**: Once the kernel is installed and selected, the environment is automatically active
+- Kernel installation: `python -m ipykernel install --user --name=mlde_gpu --display-name="mlde_gpu"`
+- Select kernel from notebook UI or use: `%kernel_info` to verify
+
+### For Terminal/CLI Execution
+**Activation method**:
+```bash
+# Option 1: Use the helper script (recommended)
+source scripts/activate_env.sh
+
+# Option 2: Manual activation
+module load micromamba
+eval "$(micromamba shell hook --shell=bash)"
+micromamba activate .micromamba/envs/mlde_gpu
+```
+
+**For AI agents executing code**:
+- **Prefer Python MCP tools** (`mcp_pylance_mcp_s_pylanceRunCodeSnippet`) - automatically use workspace Python
+- **For terminal commands**: Activate environment first, or use `micromamba run -n mlde_gpu python script.py` for one-off commands
+- **Verify activation**: Check `which python` or `python --version` outputs from correct environment
+
+### For SLURM Batch Scripts
+- Include activation commands in script headers (see [SLURM Script Pattern](#slurm-script-pattern) below)
+- Already documented in existing scripts in `notebooks/*/src/*.sh`
 
 ---
 
 ## Do's and Don'ts
 
 ### DO:
-✅ **Follow PEP 8** for Python code (see [python_conventions.instructions.md](./.github/instructions/python_conventions.instructions.md))
+✅ **Activate environment** in terminal before running Python scripts
+✅ **Check environment activation** with `which python` to verify correct Python interpreter
+✅ **Follow PEP 8** for Python code (see [python_conventions.instructions.md](./.github/instructions/python_conventions.instructions.md)) 
 ✅ **Include type hints** for all function parameters and return values
 ✅ **Write comprehensive docstrings** following PEP 257 (Google/NumPy style preferred)
 ✅ **Use absolute paths** in shell scripts and Python for HPC environments
 ✅ **Set `set -euo pipefail`** at the start of all bash scripts for safety
-✅ **Organize notebook outputs** in `input/` and `output/` subdirectories
-✅ **Figure generation** Use the layout at scripts/utils/seaborn_plot_style.py
-✅ **Use CSV or Parquet** for tabular data (compressed with gzip when large)
+✅ **Organize notebook outputs** in `input/` and `output/` and `artifacts/` subdirectories
+✅ **Figure generation** Use the layout at scripts/utils/seaborn_plot_style.py. Save figures in `artifacts/` with descriptive names
+✅ **Use CSV** for tabular data (compressed with gzip when large)
 ✅ **Handle GPU/CPU device** selection explicitly with `torch.device()`
 ✅ **Batch process sequences** when using ESM3 to avoid memory issues
 ✅ **Document SLURM parameters** in script headers (#SBATCH directives)
 ✅ **Use descriptive variable names** for sequences, mutations, positions (e.g., `wild_type_amino_acid`, `position_index`)
 ✅ **Test on small datasets** before running full HPC jobs
+✅ **Use Python MCP tools** for Python code execution (automatically handles environment)
 
 ### DON'T:
 ❌ **Don't hardcode user-specific paths** - use environment variables or relative paths
@@ -107,6 +167,8 @@ Each workflow folder follows this structure:
 ❌ **Don't create notebooks without clear markdown documentation**
 ❌ **Don't use relative imports** in standalone scripts (causes issues when running from different directories)
 ❌ **Don't commit notebook outputs** if they contain large embeddings or plots
+❌ **Don't forget to activate environment** before running terminal commands
+❌ **Don't hardcode environment paths** - use `.micromamba/envs/mlde_gpu` or environment variables
 
 ---
 
@@ -139,11 +201,18 @@ records = list(SeqIO.parse("input.fasta", "fasta"))
 SeqIO.write(records, "output.fasta", "fasta")
 ```
 
+### Python Code Execution (AI Agents)
+- **Prefer MCP Python tools**: Use `mcp_pylance_mcp_s_pylanceRunCodeSnippet` which automatically uses workspace environment
+- For small scripts: `micromamba run -n mlde_gpu python -c "code here"`
+- For larger scripts: Activate environment first, then execute normally
+- Always verify environment: `import sys; print(sys.executable)` shows which Python is active
+
 ### ESM3 Embedding Extraction
 - Always specify device explicitly: `device = torch.device("cuda" if torch.cuda.is_available() else "cpu")`
 - Use batching for multiple sequences
 - Extract mean embeddings across sequence length for fixed-size representations
 - Model: `ESM3_OPEN_SMALL` from `esm.utils.constants.models`
+- **Requires activated environment** with GPU access (run in SLURM job or on GPU-enabled machine)
 
 ### SLURM Script Pattern
 ```bash
@@ -160,10 +229,11 @@ SeqIO.write(records, "output.fasta", "fasta")
 
 set -euo pipefail
 
-# Load environment
+# Activate environment
 module load micromamba
 eval "$(micromamba shell hook --shell=bash)"
-micromamba activate /path/to/env
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+micromamba activate "${SCRIPT_DIR}/.micromamba/envs/mlde_gpu"
 
 # Run analysis
 python script.py --arg value
@@ -175,13 +245,19 @@ python script.py --arg value
 3. **Configuration cell**: Paths, hyperparameters, constants
 4. **Data loading**: Read input files
 5. **Analysis sections**: Each with markdown explanation
-6. **Results/Visualization**: Plots and tables
+6. **Results/Visualization**: Plots and tables to be saved to `artifacts/`
 7. **Output saving**: Write results to `output/` directory
 
 Use the layout at scripts/utils/seaborn_plot_style.py when generating figures
 ---
 
 ## Where to Look First
+
+### For environment setup:
+1. **Quick activation**: `source scripts/activate_env.sh`
+2. **Create environment**: `micromamba create -p .micromamba/envs/mlde_gpu -f environment_gpu.yml`
+3. **Dependencies**: See `environment_gpu.yml` for all packages
+4. **Jupyter kernel**: Install with `python -m ipykernel install --user --name=mlde_gpu`
 
 ### For new analyses:
 1. **Check similar notebooks** in `notebooks/mlde_rounds/` for patterns
@@ -190,24 +266,16 @@ Use the layout at scripts/utils/seaborn_plot_style.py when generating figures
 
 ### For embedding generation:
 - Start in `notebooks/embedding_generation/src/extract_esm3_embedding.py`
+- **Important**: Requires activated environment with GPU access
 
 ### For Bayesian optimization:
 - Check `notebooks/mlde_rounds/round*/` for GP training and UCB selection
+- **Environment**: Use notebook kernel (auto-activated)
 
 ### For mutation generation:
 - See `notebooks/embedding_generation/src/gen_all_muts.py` for single mutations
 - See `notebooks/mlde_rounds/round3/` or `round4/` for multi-mutant selection
+- **Terminal execution**: Activate environment first with `source scripts/activate_env.sh`
 
 ### For FoldX workflows:
 - See `notebooks/foldX_mut_scan/` for complete examples
-
----
-
-## Notes
-
-- **Round naming**: Rounds are 1-indexed (round1, round2, etc.)
-- **Protein target**: Primary focus is miRFPnano3 (PDB: 7lsc, chain A)
-- **HPC-specific**: Many scripts assume SLURM job scheduler and `/vast/` filesystem
-- **Data not in repo**: Large embeddings and experimental data may be stored separately
-- **Notebook execution**: Some notebooks require prior round outputs as input
-- **GPU requirements**: ESM2 or ESM3 embedding extraction requires GPU for reasonable runtime
