@@ -10,4 +10,7 @@ def set_global_plot_style():
     plt.rcParams["axes.labelweight"] = "bold"
     plt.rcParams["xtick.labelsize"] = 14
     plt.rcParams["ytick.labelsize"] = 14
-    plt.grid(True, linestyle="--", alpha=0.5)
+    plt.rcParams["axes.grid"] = True
+    plt.rcParams["axes.grid.axis"] = "y"
+    plt.rcParams["grid.linestyle"] = "--"
+    plt.rcParams["grid.alpha"] = 0.5

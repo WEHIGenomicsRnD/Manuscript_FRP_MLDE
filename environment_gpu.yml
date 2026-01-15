@@ -27,6 +27,8 @@ dependencies:
   - pytest
   - torchvision
   - torchaudio
+  - umap-learn
+  - adjusttext
   - pip
   - pip:
       - esm  # ems3

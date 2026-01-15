@@ -1,0 +1,763 @@
+"""
+Utilities for miRFPnano3 directed evolution model interpretation and analysis.
+
+Provides functions for:
+- Mutation parsing and validation
+- Embedding and data loading (relative paths from data/ subfolder)
+- Replication aggregation
+- PCA fitting/transformation
+- Model training (GP, Ridge/Lasso, RandomForest, XGBoost)
+- Cross-validation (k-fold for singles, LOOCV for multis)
+- Metrics evaluation and additivity testing
+
+Environment variable:
+    DATA_ROOT: Path to data/ subfolder. If not set, inferred from script location.
+"""
+
+import os
+import re
+import warnings
+from pathlib import Path
+from typing import Tuple, List, Dict, Optional, Union
+
+import numpy as np
+import pandas as pd
+from sklearn.preprocessing import StandardScaler
+from sklearn.decomposition import PCA
+from sklearn.model_selection import KFold, LeaveOneOut
+from sklearn.linear_model import Ridge, Lasso
+from sklearn.ensemble import RandomForestRegressor
+from sklearn.metrics import r2_score, mean_squared_error
+from scipy.stats import pearsonr, spearmanr
+import torch
+from botorch.models import SingleTaskGP
+from botorch.fit import fit_gpytorch_mll
+from gpytorch.mlls import ExactMarginalLogLikelihood
+
+try:
+    import xgboost as xgb
+    HAS_XGBOOST = True
+except ImportError:
+    HAS_XGBOOST = False
+    warnings.warn("XGBoost not installed; XGBoost baseline will be skipped.")
+
+
+# ============================================================================
+# Path Utilities
+# ============================================================================
+
+def get_data_root() -> Path:
+    """
+    Get the data/ subfolder root path.
+
+    Priority:
+    1. DATA_ROOT environment variable
+    2. Inferred from script location (assumes scripts/utils/interpret_model_utils.py)
+
+    Returns
+    -------
+    Path
+        Absolute path to data/ subfolder.
+
+    Raises
+    ------
+    FileNotFoundError
+        If data/ subfolder cannot be located.
+    """
+    if "DATA_ROOT" in os.environ:
+        data_root = Path(os.environ["DATA_ROOT"]).resolve()
+    else:
+        # Infer from script location: scripts/utils/ → project_root/data/
+        script_dir = Path(__file__).parent.parent.parent
+        data_root = script_dir / "data"
+
+    if not data_root.exists():
+        raise FileNotFoundError(
+            f"Data root not found at {data_root}. "
+            "Set DATA_ROOT environment variable or ensure data/ subfolder exists."
+        )
+    return data_root
+
+
+# ============================================================================
+# Mutation Utilities
+# ============================================================================
+
+def validate_sequence(seq: str, allow_x: bool = False) -> bool:
+    """
+    Check if sequence contains only standard amino acids.
+
+    Parameters
+    ----------
+    seq : str
+        Protein sequence.
+    allow_x : bool, optional
+        If True, allow 'X' (unknown) residue. Default: False.
+
+    Returns
+    -------
+    bool
+        True if valid, False otherwise.
+    """
+    standard_aa = set("ACDEFGHIKLMNPQRSTVWY")
+    if allow_x:
+        standard_aa.add("X")
+    return set(seq.upper()).issubset(standard_aa)
+
+
+def parse_mutation(mut_str: str) -> Optional[Tuple[str, int, str]]:
+    """
+    Parse mutation notation: WT_AA<position>MUT_AA (e.g., 'A23F').
+
+    Parameters
+    ----------
+    mut_str : str
+        Mutation string.
+
+    Returns
+    -------
+    Optional[Tuple[str, int, str]]
+        (wt_aa, position_1indexed, mut_aa) if valid, else None.
+    """
+    match = re.match(r"^([A-Z])(\d+)([A-Z\*])$", mut_str.strip().upper())
+    if match:
+        wt_aa, pos_str, mut_aa = match.groups()
+        return (wt_aa, int(pos_str), mut_aa)
+    return None
+
+
+def classify_mutant_type(sample_id: str) -> str:
+    """
+    Classify sample as WT, Single mutant, or Multi mutant.
+
+    Parameters
+    ----------
+    sample_id : str
+        Sample identifier (e.g., 'WT', 'A23F', 'A23F_G45D').
+
+    Returns
+    -------
+    str
+        One of: 'WT', 'Single', 'Multi', 'Other'.
+
+    Raises
+    ------
+    ValueError
+        If sample_id contains lowercase letters.
+    """
+    sample_id_stripped = str(sample_id).strip()
+    
+    # Check for lowercase letters
+    if any(c.islower() for c in sample_id_stripped):
+        raise ValueError(
+            f"Sample ID '{sample_id_stripped}' contains lowercase letters. "
+            "All Sample IDs must be uppercase (e.g., 'A23F', not 'a23f')."
+        )
+    
+    sample_id = sample_id_stripped.upper()
+    if sample_id == "WT":
+        return "WT"
+    elif "_" in sample_id:
+        return "Multi"
+    elif parse_mutation(sample_id) is not None:
+        return "Single"
+    else:
+        return "Other"
+
+
+def parse_multimutant(multi_id: str) -> Optional[List[str]]:
+    """
+    Parse multi-mutant notation (e.g., 'A23F_G45D') into component mutations.
+
+    Parameters
+    ----------
+    multi_id : str
+        Multi-mutant identifier.
+
+    Returns
+    -------
+    Optional[List[str]]
+        List of single-mutation strings if valid, else None.
+    """
+    if "_" not in str(multi_id):
+        return None
+    muts = str(multi_id).strip().upper().split("_")
+    if all(parse_mutation(m) is not None for m in muts):
+        return muts
+    return None
+
+
+# ============================================================================
+# Data Loading & Aggregation
+# ============================================================================
+
+def load_wet_lab_data(
+    filename: str = "mlde/summary_weighted_activity.csv",
+    data_root: Optional[Path] = None,
+) -> pd.DataFrame:
+    """
+    Load wet-lab experimental data from relative path in data/ subfolder.
+
+    Parameters
+    ----------
+    filename : str, optional
+        Relative path from data_root. Default: "mlde/summary_weighted_activity.csv".
+    data_root : Optional[Path], optional
+        Path to data/ subfolder. If None, inferred via get_data_root(). Default: None.
+
+    Returns
+    -------
+    pd.DataFrame
+        Loaded data with columns: Sample_ID, FI_brightness, FI_expression, etc.
+    """
+    if data_root is None:
+        data_root = get_data_root()
+    filepath = data_root / filename
+    if not filepath.exists():
+        raise FileNotFoundError(f"Wet-lab data not found at {filepath}")
+    return pd.read_csv(filepath)
+
+
+def load_embeddings(
+    filename: str = "mlde/summary_weighted_activity.csv",
+    data_root: Optional[Path] = None,
+) -> pd.DataFrame:
+    """
+    Load embedding data from relative path in data/ subfolder.
+
+    Parameters
+    ----------
+    filename : str, optional
+        Relative path from data_root. Default: "mlde/summary_weighted_activity.csv".
+    data_root : Optional[Path], optional
+        Path to data/ subfolder. If None, inferred via get_data_root(). Default: None.
+
+    Returns
+    -------
+    pd.DataFrame
+        DataFrame with columns: Sample_ID, embedding_0, embedding_1, ..., embedding_N.
+    """
+    if data_root is None:
+        data_root = get_data_root()
+    filepath = data_root / filename
+
+    # Handle gzip-compressed files
+    if str(filepath).endswith(".gz"):
+        return pd.read_csv(filepath, compression="gzip")
+    else:
+        return pd.read_csv(filepath)
+
+
+def merge_data_and_embeddings(
+    wet_lab_df: pd.DataFrame,
+    embeddings_df: pd.DataFrame,
+    id_col: str = "Sample_ID",
+) -> pd.DataFrame:
+    """
+    Merge wet-lab data with embeddings by sample ID.
+
+    Parameters
+    ----------
+    wet_lab_df : pd.DataFrame
+        Wet-lab data with columns: Sample_ID, FI_brightness, FI_expression, etc.
+    embeddings_df : pd.DataFrame
+        Embeddings with columns: Sample_ID, embedding_0, ..., embedding_N.
+    id_col : str, optional
+        Column name for sample ID. Default: "Sample_ID".
+
+    Returns
+    -------
+    pd.DataFrame
+        Merged data with all columns from both inputs.
+    """
+    merged = wet_lab_df.merge(embeddings_df, on=id_col, how="inner", suffixes=("", "_embed"))
+    if len(merged) < len(wet_lab_df):
+        warnings.warn(
+            f"Merge lost {len(wet_lab_df) - len(merged)} rows; "
+            "check Sample_ID alignment between wet-lab and embedding data."
+        )
+    return merged
+
+
+def aggregate_replicates(
+    df: pd.DataFrame,
+    id_col: str = "Sample_ID",
+    activity_cols: Optional[List[str]] = None,
+) -> pd.DataFrame:
+    """
+    Aggregate replicate measurements by sample ID (mean).
+
+    Parameters
+    ----------
+    df : pd.DataFrame
+        Data with potential replicates.
+    id_col : str, optional
+        Column name for grouping. Default: "Sample_ID".
+    activity_cols : Optional[List[str]], optional
+        Columns to aggregate (e.g., ['FI_brightness', 'FI_expression']).
+        If None, inferred as numeric columns. Default: None.
+
+    Returns
+    -------
+    pd.DataFrame
+        Aggregated data with one row per unique id_col value.
+    """
+    if activity_cols is None:
+        activity_cols = df.select_dtypes(include=[np.number]).columns.tolist()
+        if id_col in activity_cols:
+            activity_cols.remove(id_col)
+
+    embedding_cols = [c for c in df.columns if c.startswith("embedding_")]
+    if not embedding_cols:
+        embedding_cols = [c for c in df.columns if isinstance(df[c].iloc[0], (int, float))
+                          and c not in activity_cols and c != id_col]
+
+    group_cols = [id_col] + activity_cols + embedding_cols
+    group_cols = [c for c in group_cols if c in df.columns]
+    
+    # Only aggregate numeric columns to avoid TypeError on string columns like 'header', 'sequence'
+    numeric_cols = [c for c in group_cols if c != id_col and df[c].dtype in ['int64', 'float64', 'int32', 'float32']]
+    numeric_cols = [id_col] + numeric_cols
+
+    return df.groupby(id_col)[numeric_cols].mean().reset_index()
+
+
+# ============================================================================
+# Dimensionality Reduction
+# ============================================================================
+
+def fit_pca(
+    embeddings: np.ndarray,
+    n_components: int = 3,
+    scaler: Optional[StandardScaler] = None,
+) -> Tuple[PCA, StandardScaler, np.ndarray]:
+    """
+    Fit PCA on embeddings with optional standardization.
+
+    Parameters
+    ----------
+    embeddings : np.ndarray
+        Shape (n_samples, n_features).
+    n_components : int, optional
+        Number of PCA components. Default: 3.
+    scaler : Optional[StandardScaler], optional
+        Pre-fitted scaler. If None, a new one is created. Default: None.
+
+    Returns
+    -------
+    Tuple[PCA, StandardScaler, np.ndarray]
+        (fitted_pca, fitted_scaler, pca_transformed).
+    """
+    if scaler is None:
+        scaler = StandardScaler()
+    embeddings_scaled = scaler.fit_transform(embeddings)
+    pca = PCA(n_components=n_components, random_state=42)
+    pca_transformed = pca.fit_transform(embeddings_scaled)
+    return pca, scaler, pca_transformed
+
+
+def transform_pca(
+    embeddings: np.ndarray,
+    pca: PCA,
+    scaler: StandardScaler,
+) -> np.ndarray:
+    """
+    Apply fitted PCA and scaler to new embeddings.
+
+    Parameters
+    ----------
+    embeddings : np.ndarray
+        Shape (n_samples, n_features).
+    pca : PCA
+        Fitted PCA object.
+    scaler : StandardScaler
+        Fitted scaler object.
+
+    Returns
+    -------
+    np.ndarray
+        PCA-transformed embeddings, shape (n_samples, n_components).
+    """
+    embeddings_scaled = scaler.transform(embeddings)
+    return pca.transform(embeddings_scaled)
+
+
+# ============================================================================
+# Model Training & Evaluation
+# ============================================================================
+
+def train_gp(
+    X: np.ndarray,
+    y: np.ndarray,
+    model_name: str = "GP",
+) -> torch.nn.Module:
+    """
+    Train a SingleTaskGP with ConstantMean and RBF kernel.
+
+    Parameters
+    ----------
+    X : np.ndarray
+        Training features, shape (n_samples, n_features).
+    y : np.ndarray
+        Training targets, shape (n_samples,).
+    model_name : str, optional
+        For logging. Default: "GP".
+
+    Returns
+    -------
+    torch.nn.Module
+        Fitted SingleTaskGP model.
+    """
+    X_tensor = torch.from_numpy(X).float()
+    y_tensor = torch.from_numpy(y).float()
+
+    gp = SingleTaskGP(X_tensor, y_tensor)
+    mll = ExactMarginalLogLikelihood(gp.likelihood, gp)
+    fit_gpytorch_mll(mll)
+
+    return gp
+
+
+def predict_gp(gp: torch.nn.Module, X: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
+    """
+    Make predictions with fitted GP.
+
+    Parameters
+    ----------
+    gp : torch.nn.Module
+        Fitted GP model.
+    X : np.ndarray
+        Features, shape (n_samples, n_features).
+
+    Returns
+    -------
+    Tuple[np.ndarray, np.ndarray]
+        (mean predictions, std predictions).
+    """
+    X_tensor = torch.from_numpy(X).float()
+    with torch.no_grad():
+        posterior = gp.posterior(X_tensor)
+        mean = posterior.mean.numpy()
+        std = posterior.distribution.variance.sqrt().numpy()
+    return mean, std
+
+
+def train_ridge(X: np.ndarray, y: np.ndarray, alpha: float = 1.0) -> Ridge:
+    """Train Ridge regression model."""
+    model = Ridge(alpha=alpha)
+    model.fit(X, y)
+    return model
+
+
+def train_lasso(X: np.ndarray, y: np.ndarray, alpha: float = 0.01) -> Lasso:
+    """Train Lasso regression model."""
+    model = Lasso(alpha=alpha, max_iter=5000)
+    model.fit(X, y)
+    return model
+
+
+def train_random_forest(
+    X: np.ndarray,
+    y: np.ndarray,
+    n_estimators: int = 100,
+    random_state: int = 42,
+) -> RandomForestRegressor:
+    """Train Random Forest regression model."""
+    model = RandomForestRegressor(n_estimators=n_estimators, random_state=random_state, n_jobs=-1)
+    model.fit(X, y)
+    return model
+
+
+def train_xgboost(
+    X: np.ndarray,
+    y: np.ndarray,
+    n_estimators: int = 100,
+    learning_rate: float = 0.1,
+    random_state: int = 42,
+) -> "xgb.XGBRegressor":
+    """Train XGBoost regression model."""
+    if not HAS_XGBOOST:
+        raise ImportError("XGBoost not installed.")
+    model = xgb.XGBRegressor(
+        n_estimators=n_estimators,
+        learning_rate=learning_rate,
+        random_state=random_state,
+    )
+    model.fit(X, y)
+    return model
+
+
+# ============================================================================
+# Cross-Validation
+# ============================================================================
+
+def kfold_cv(
+    X: np.ndarray,
+    y: np.ndarray,
+    k: int = 5,
+    model_type: str = "gp",
+    random_state: int = 42,
+) -> Dict[str, np.ndarray]:
+    """
+    Perform k-fold cross-validation.
+
+    Parameters
+    ----------
+    X : np.ndarray
+        Features, shape (n_samples, n_features).
+    y : np.ndarray
+        Targets, shape (n_samples,).
+    k : int, optional
+        Number of folds. Default: 5.
+    model_type : str, optional
+        One of: "gp", "ridge", "lasso", "rf", "xgboost". Default: "gp".
+    random_state : int, optional
+        Random seed. Default: 42.
+
+    Returns
+    -------
+    Dict[str, np.ndarray]
+        Keys: "y_true", "y_pred", "y_std" (GP only), "fold_indices".
+        Each value is a 1D array.
+    """
+    kf = KFold(n_splits=k, shuffle=True, random_state=random_state)
+    y_true_all = []
+    y_pred_all = []
+    y_std_all = []
+    fold_indices = []
+
+    for fold_idx, (train_idx, test_idx) in enumerate(kf.split(X)):
+        X_train, X_test = X[train_idx], X[test_idx]
+        y_train, y_test = y[train_idx], y[test_idx]
+
+        if model_type == "gp":
+            model = train_gp(X_train, y_train)
+            y_pred, y_std = predict_gp(model, X_test)
+            y_std_all.extend(y_std.flatten())
+        elif model_type == "ridge":
+            model = train_ridge(X_train, y_train)
+            y_pred = model.predict(X_test)
+        elif model_type == "lasso":
+            model = train_lasso(X_train, y_train)
+            y_pred = model.predict(X_test)
+        elif model_type == "rf":
+            model = train_random_forest(X_train, y_train)
+            y_pred = model.predict(X_test)
+        elif model_type == "xgboost":
+            if not HAS_XGBOOST:
+                raise ImportError("XGBoost not installed.")
+            model = train_xgboost(X_train, y_train)
+            y_pred = model.predict(X_test)
+        else:
+            raise ValueError(f"Unknown model_type: {model_type}")
+
+        y_true_all.extend(y_test)
+        y_pred_all.extend(y_pred.flatten())
+        fold_indices.extend([fold_idx] * len(y_test))
+
+    result = {
+        "y_true": np.array(y_true_all),
+        "y_pred": np.array(y_pred_all),
+        "fold_indices": np.array(fold_indices),
+    }
+    if y_std_all:
+        result["y_std"] = np.array(y_std_all)
+    return result
+
+
+def loocv(
+    X: np.ndarray,
+    y: np.ndarray,
+    model_type: str = "gp",
+) -> Dict[str, np.ndarray]:
+    """
+    Perform Leave-One-Out cross-validation.
+
+    Parameters
+    ----------
+    X : np.ndarray
+        Features, shape (n_samples, n_features).
+    y : np.ndarray
+        Targets, shape (n_samples,).
+    model_type : str, optional
+        One of: "gp", "ridge", "lasso", "rf", "xgboost". Default: "gp".
+
+    Returns
+    -------
+    Dict[str, np.ndarray]
+        Keys: "y_true", "y_pred", "y_std" (GP only).
+    """
+    loo = LeaveOneOut()
+    y_true_all = []
+    y_pred_all = []
+    y_std_all = []
+
+    for train_idx, test_idx in loo.split(X):
+        X_train, X_test = X[train_idx], X[test_idx]
+        y_train, y_test = y[train_idx], y[test_idx]
+
+        if model_type == "gp":
+            model = train_gp(X_train, y_train)
+            y_pred, y_std = predict_gp(model, X_test)
+            y_std_all.append(y_std[0, 0])
+        elif model_type == "ridge":
+            model = train_ridge(X_train, y_train)
+            y_pred = model.predict(X_test)
+        elif model_type == "lasso":
+            model = train_lasso(X_train, y_train)
+            y_pred = model.predict(X_test)
+        elif model_type == "rf":
+            model = train_random_forest(X_train, y_train)
+            y_pred = model.predict(X_test)
+        elif model_type == "xgboost":
+            if not HAS_XGBOOST:
+                raise ImportError("XGBoost not installed.")
+            model = train_xgboost(X_train, y_train)
+            y_pred = model.predict(X_test)
+        else:
+            raise ValueError(f"Unknown model_type: {model_type}")
+
+        y_true_all.append(y_test[0])
+        y_pred_all.append(y_pred[0])
+
+    result = {
+        "y_true": np.array(y_true_all),
+        "y_pred": np.array(y_pred_all),
+    }
+    if y_std_all:
+        result["y_std"] = np.array(y_std_all)
+    return result
+
+
+# ============================================================================
+# Metrics & Evaluation
+# ============================================================================
+
+def evaluate_predictions(
+    y_true: np.ndarray,
+    y_pred: np.ndarray,
+) -> Dict[str, float]:
+    """
+    Compute regression metrics.
+
+    Parameters
+    ----------
+    y_true : np.ndarray
+        Ground truth, shape (n_samples,).
+    y_pred : np.ndarray
+        Predictions, shape (n_samples,).
+
+    Returns
+    -------
+    Dict[str, float]
+        Keys: "r2", "rmse", "mae", "pearson_r", "pearson_p", "spearman_r", "spearman_p".
+    """
+    r2 = r2_score(y_true, y_pred)
+    rmse = np.sqrt(mean_squared_error(y_true, y_pred))
+    mae = np.mean(np.abs(y_true - y_pred))
+    pearson_r, pearson_p = pearsonr(y_true, y_pred)
+    spearman_r, spearman_p = spearmanr(y_true, y_pred)
+
+    return {
+        "r2": r2,
+        "rmse": rmse,
+        "mae": mae,
+        "pearson_r": pearson_r,
+        "pearson_p": pearson_p,
+        "spearman_r": spearman_r,
+        "spearman_p": spearman_p,
+    }
+
+
+# ============================================================================
+# Additivity Testing
+# ============================================================================
+
+def test_additivity(
+    multi_df: pd.DataFrame,
+    single_df: pd.DataFrame,
+    gp_single: torch.nn.Module,
+    X_single_pca: np.ndarray,
+    pca: PCA,
+    scaler: StandardScaler,
+    embedding_cols: Optional[List[str]] = None,
+) -> pd.DataFrame:
+    """
+    Test additivity: compare actual multi-mutant effects with sum of singles.
+
+    Parameters
+    ----------
+    multi_df : pd.DataFrame
+        Multi-mutant data with columns: Sample_ID, FI_brightness, embedding_0, ...
+    single_df : pd.DataFrame
+        Single-mutant data, same structure.
+    gp_single : torch.nn.Module
+        Fitted GP trained on single mutants.
+    X_single_pca : np.ndarray
+        PCA-transformed single-mutant features (for reference).
+    pca : PCA
+        Fitted PCA object.
+    scaler : StandardScaler
+        Fitted scaler object.
+    embedding_cols : Optional[List[str]], optional
+        Embedding column names. If None, auto-detected. Default: None.
+
+    Returns
+    -------
+    pd.DataFrame
+        Additivity results with columns:
+        - Sample_ID
+        - Actual (multi-mutant brightness)
+        - Predicted_Sum (sum of single predictions)
+        - Epistasis (Actual - Predicted_Sum)
+        - Components (space-separated component mutations)
+    """
+    if embedding_cols is None:
+        embedding_cols = [c for c in multi_df.columns if c.startswith("embedding_")]
+
+    results = []
+    single_samples = set(single_df["Sample_ID"])
+
+    for idx, row in multi_df.iterrows():
+        sample_id = row["Sample_ID"]
+        actual = row["FI_brightness"]
+
+        # Parse components
+        components = parse_multimutant(sample_id)
+        if components is None:
+            warnings.warn(f"Could not parse {sample_id}; skipping.")
+            continue
+
+        # Get single predictions
+        single_preds = []
+        missing_components = []
+        for component in components:
+            if component in single_samples:
+                single_row = single_df[single_df["Sample_ID"] == component].iloc[0]
+                emb = single_row[embedding_cols].values.astype(float)
+                emb_pca = transform_pca(emb.reshape(1, -1), pca, scaler)
+                pred, _ = predict_gp(gp_single, emb_pca)
+                single_preds.append(pred[0, 0])
+            else:
+                missing_components.append(component)
+
+        if missing_components:
+            warnings.warn(
+                f"Sample {sample_id}: missing components {missing_components}; "
+                f"additivity test requires all components."
+            )
+            continue
+
+        predicted_sum = sum(single_preds)
+        epistasis = actual - predicted_sum
+
+        results.append({
+            "Sample_ID": sample_id,
+            "Actual": actual,
+            "Predicted_Sum": predicted_sum,
+            "Epistasis": epistasis,
+            "Components": " ".join(components),
+            "N_Components": len(components),
+        })
+
+    return pd.DataFrame(results)

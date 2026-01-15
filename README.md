@@ -39,6 +39,12 @@ The workflow enables efficient exploration of protein sequence space through act
    python -m ipykernel install --user --name=mlde_gpu --display-name="mlde_gpu"
    ``
 
+Note if Copilot gets stuck on "Retrieving Notebook summary" try:
+```bash
+pip install --upgrade ipython jupyter ipykernel notebook jupyterlab
+```
+The reload the developer window.
+
 ## File Formats & Conventions
 
 ### Mutation Notation
