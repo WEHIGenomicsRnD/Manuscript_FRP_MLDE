@@ -1,0 +1,14 @@
+Num,wt,pos,mut,Workflow
+1,Glu,61,Asp,Function
+2,Val,84,Ser,Function
+3,Arg,57,Pro,Function
+4,Gln,73,Arg,Function
+5,Asn,82,Gly,Function
+6,Val,54,Ile,Function
+7,Gln,55,Ala,Stability
+8,Lys,51,Gly,Seq_consensus
+9,Tyr,58,Cys,Seq_consensus
+10,Arg,63,Tyr,Seq_consensus
+11,Ile,99,Asn,Seq_consensus
+12,Phe,132,Leu,Seq_consensus
+13,Leu,119,Cys,Seq_consensus
