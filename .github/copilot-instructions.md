@@ -147,8 +147,14 @@ micromamba activate .micromamba/envs/mlde_gpu
 ✅ **Write comprehensive docstrings** following PEP 257 (Google/NumPy style preferred)
 ✅ **Use absolute paths** in shell scripts and Python for HPC environments
 ✅ **Set `set -euo pipefail`** at the start of all bash scripts for safety — see [.github/instructions/shell.instructions.md](./.github/instructions/shell.instructions.md) for SLURM-specific patterns and error handling
-✅ **Organize notebook outputs** in `input/` and `output/` and `artifacts/` subdirectories
-✅ **Figure generation** Use the layout at scripts/utils/seaborn_plot_style.py. Save figures in `artifacts/` with descriptive names
+✅ **Organize notebook outputs** in `input/`, `output/`, and `artifacts/` subdirectories
+✅ **Figure generation - CRITICAL**: **ALWAYS import and apply the project's plotting style** using:
+  - Import: `from utils.seaborn_plot_style import set_global_plot_style`
+  - Call at start of notebook setup: `set_global_plot_style()`
+  - This ensures consistent styling across all notebooks (whitegrid theme, bold labels, 300 DPI)
+  - See `scripts/utils/seaborn_plot_style.py` for implementation
+  - **Remove hardcoded font sizes** (e.g., `fontsize=14`) — let the global style handle sizing
+  - Save figures in `artifacts/` with descriptive names using `dpi=300`
 ✅ **Use CSV** for tabular data (compressed with gzip when large)
 ✅ **Handle GPU/CPU device** selection explicitly with `torch.device()`
 ✅ **Batch process sequences** when using ESM3 to avoid memory issues
@@ -246,7 +252,7 @@ python script.py --arg value
 ### Jupyter Notebook Structure
 1. **Title cell** (markdown): Describe notebook aim, methods and conclusion
 2. **Imports cell**: All imports at the top
-3. **Configuration cell**: Paths, hyperparameters, constants
+3. **Configuration cell**: Paths, hyperparameters, constants, **and plot styling**
 4. **Data loading**: Read input files
 5. **Analysis sections**: Each with markdown explanation
 6. **Results/Visualization**: Plots and tables to be saved to `artifacts/`
@@ -254,7 +260,30 @@ python script.py --arg value
 
 **Markdown guidelines**: Follow [.github/instructions/markdown.instructions.md](./.github/instructions/markdown.instructions.md) for heading levels, links, code blocks, line length, and front matter structure.
 
-**Figure styling**: Use the layout at `scripts/utils/seaborn_plot_style.py` when generating figures
+**Figure styling** (Required for all plots):
+```python
+# In setup/configuration cell, ALWAYS include:
+import sys
+from pathlib import Path
+from utils.seaborn_plot_style import set_global_plot_style
+
+scripts_path = Path("/vast/projects/G000448_Protein_Design/Repos/Manuscript_FRP_MLDE/scripts")
+if str(scripts_path) not in sys.path:
+    sys.path.insert(0, str(scripts_path))
+
+set_global_plot_style()  # Applies consistent styling to all subsequent plots
+
+# Then create plots WITHOUT hardcoded font sizes:
+# ❌ DON'T: plt.xlabel("Label", fontsize=14)
+# ✅ DO:    plt.xlabel("Label")  # Style handled by set_global_plot_style()
+```
+
+All plots automatically get:
+- Whitegrid background theme
+- Bold axis labels (16pt)
+- Larger tick labels (14pt)
+- 300 DPI resolution
+- Consistent font scaling
 ---
 
 ## Reference Materials
