@@ -11,12 +11,14 @@ dependencies:
   - botorch
   - numpy
   - pandas
+  - logomaker
   - scikit-learn
   - abnumber
   - pyarrow
   - tqdm
   - rich
   - matplotlib
+  - mafft
   - seaborn
   - jupyter
   - ipykernel

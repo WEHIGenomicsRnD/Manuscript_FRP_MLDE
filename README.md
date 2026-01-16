@@ -72,6 +72,10 @@ The reload the developer window.
   - Improve expression yield
   - Enhance brightness (fluorescence intensity)
 
+### To Do list for manuscript
+
+- Should look at the top hits from MLDE and see if they exist across evolution for the parental protein
+
 ## Contributing
 
 This is a research manuscript repository. For questions or collaboration inquiries, please contact the authors.
