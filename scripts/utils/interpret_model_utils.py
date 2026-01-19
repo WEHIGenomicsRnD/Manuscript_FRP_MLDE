@@ -409,7 +409,7 @@ def train_gp(
         Fitted SingleTaskGP model.
     """
     X_tensor = torch.from_numpy(X).float()
-    y_tensor = torch.from_numpy(y).float()
+    y_tensor = torch.from_numpy(y).float().unsqueeze(-1)
 
     gp = SingleTaskGP(X_tensor, y_tensor)
     mll = ExactMarginalLogLikelihood(gp.likelihood, gp)
@@ -432,13 +432,13 @@ def predict_gp(gp: torch.nn.Module, X: np.ndarray) -> Tuple[np.ndarray, np.ndarr
     Returns
     -------
     Tuple[np.ndarray, np.ndarray]
-        (mean predictions, std predictions).
+        (mean predictions, std predictions), both shape (n_samples,).
     """
     X_tensor = torch.from_numpy(X).float()
     with torch.no_grad():
         posterior = gp.posterior(X_tensor)
-        mean = posterior.mean.numpy()
-        std = posterior.distribution.variance.sqrt().numpy()
+        mean = posterior.mean.squeeze(-1).numpy().flatten()
+        std = posterior.distribution.variance.sqrt().squeeze(-1).numpy().flatten()
     return mean, std
 
 
@@ -485,6 +485,31 @@ def train_xgboost(
     )
     model.fit(X, y)
     return model
+
+
+def predict_rf(model: RandomForestRegressor, X: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
+    """
+    Make predictions with fitted Random Forest model.
+
+    Random Forest doesn't provide uncertainty estimates like GP,
+    so returns zeros for standard deviation.
+
+    Parameters
+    ----------
+    model : RandomForestRegressor
+        Fitted Random Forest model.
+    X : np.ndarray
+        Features, shape (n_samples, n_features).
+
+    Returns
+    -------
+    Tuple[np.ndarray, np.ndarray]
+        (mean predictions, std predictions), both shape (n_samples,).
+        std is always zeros for compatibility with GP interface.
+    """
+    mean = model.predict(X)
+    std = np.zeros_like(mean)
+    return mean, std
 
 
 # ============================================================================
@@ -599,7 +624,9 @@ def loocv(
         if model_type == "gp":
             model = train_gp(X_train, y_train)
             y_pred, y_std = predict_gp(model, X_test)
-            y_std_all.append(y_std[0, 0])
+            # Handle scalar or array predictions
+            y_std_val = float(y_std[0]) if hasattr(y_std, '__len__') else float(y_std)
+            y_std_all.append(y_std_val)
         elif model_type == "ridge":
             model = train_ridge(X_train, y_train)
             y_pred = model.predict(X_test)
@@ -618,7 +645,9 @@ def loocv(
             raise ValueError(f"Unknown model_type: {model_type}")
 
         y_true_all.append(y_test[0])
-        y_pred_all.append(y_pred[0])
+        # Handle scalar or array predictions
+        y_pred_val = float(y_pred[0]) if hasattr(y_pred, '__len__') else float(y_pred)
+        y_pred_all.append(y_pred_val)
 
     result = {
         "y_true": np.array(y_true_all),
@@ -737,7 +766,7 @@ def test_additivity(
                 emb = single_row[embedding_cols].values.astype(float)
                 emb_pca = transform_pca(emb.reshape(1, -1), pca, scaler)
                 pred, _ = predict_gp(gp_single, emb_pca)
-                single_preds.append(pred[0, 0])
+                single_preds.append(pred[0])
             else:
                 missing_components.append(component)
 
@@ -761,3 +790,282 @@ def test_additivity(
         })
 
     return pd.DataFrame(results)
+
+
+def compute_additive_baseline(
+    multi_df: pd.DataFrame,
+    single_df: pd.DataFrame,
+    id_col: str = "Sample_ID",
+    activity_col: str = "FI_brightness",
+) -> Tuple[np.ndarray, List[str]]:
+    """
+    Compute additive baseline predictions for multi-mutants.
+
+    The additive baseline assumes no epistasis: multi-mutant effect
+    is the sum of individual single-mutant effects relative to wild-type.
+
+    Parameters
+    ----------
+    multi_df : pd.DataFrame
+        Multi-mutant data with Sample_ID column.
+    single_df : pd.DataFrame
+        Single-mutant data with Sample_ID and activity columns.
+    id_col : str, optional
+        Column name for sample IDs. Default: "Sample_ID".
+    activity_col : str, optional
+        Column name for activity values. Default: "FI_brightness".
+
+    Returns
+    -------
+    Tuple[np.ndarray, List[str]]
+        - Array of additive predictions, shape (n_multi_samples,)
+        - List of Sample_IDs in same order as predictions
+
+    Notes
+    -----
+    Multi-mutants without all component singles are skipped.
+    Additive prediction = sum of (single_activity - wildtype_activity) + wildtype_activity
+    """
+    additive_preds = []
+    valid_sample_ids = []
+    
+    # Create lookup for single mutant activities
+    single_dict = dict(zip(single_df[id_col], single_df[activity_col]))
+    
+    for idx, row in multi_df.iterrows():
+        sample_id = row[id_col]
+        components = parse_multimutant(sample_id)
+        
+        if components is None:
+            warnings.warn(f"Could not parse {sample_id}; skipping additive baseline.")
+            continue
+        
+        # Check if all components exist
+        missing = [c for c in components if c not in single_dict]
+        if missing:
+            warnings.warn(
+                f"Sample {sample_id}: missing component singles {missing}; "
+                "skipping additive baseline."
+            )
+            continue
+        
+        # Sum single-mutant activities (each already relative to wild-type)
+        additive_pred = sum(single_dict[c] for c in components)
+        additive_preds.append(additive_pred)
+        valid_sample_ids.append(sample_id)
+    
+    return np.array(additive_preds), valid_sample_ids
+
+
+# ============================================================================
+# Visualization Utilities
+# ============================================================================
+
+def plot_actual_vs_predicted(
+    ax,
+    y_true: np.ndarray,
+    y_pred: np.ndarray,
+    model_name: str,
+    color: str = "steelblue",
+    show_metrics: bool = True,
+    marker_size: int = 80,
+    marker_alpha: float = 0.6,
+    invert_axes: bool = False,
+    highlight_sample: Optional[Dict] = None,
+    **kwargs
+) -> None:
+    """
+    Plot actual vs predicted with standardized formatting.
+
+    Parameters
+    ----------
+    ax : matplotlib.axes.Axes
+        Axes to plot on.
+    y_true : np.ndarray
+        Actual values.
+    y_pred : np.ndarray
+        Predicted values.
+    model_name : str
+        Model name for title.
+    color : str, optional
+        Marker color. Default: "steelblue".
+    show_metrics : bool, optional
+        If True, show R² and RMSE in title. Default: True.
+    marker_size : int, optional
+        Scatter marker size. Default: 80.
+    marker_alpha : float, optional
+        Marker transparency. Default: 0.6.
+    invert_axes : bool, optional
+        If True, plot predicted on x-axis and actual on y-axis. Default: False.
+    highlight_sample : Optional[Dict], optional
+        Dict with keys 'name', 'actual', 'predicted' to highlight a specific sample
+        with red color and text label. Default: None.
+    **kwargs
+        Additional arguments passed to ax.scatter().
+
+    Notes
+    -----
+    Assumes global plot style (set_global_plot_style) is already applied.
+    Does not set font sizes explicitly - relies on global theme.
+    """
+    from sklearn.metrics import r2_score, mean_squared_error
+    
+    # Determine plotting axes. If invert_axes is True, plot predicted on x and actual on y.
+    if invert_axes:
+        x_vals = y_pred
+        y_vals = y_true
+        xlabel = 'Predicted FI brightness'
+        ylabel = 'Actual FI brightness'
+    else:
+        x_vals = y_true
+        y_vals = y_pred
+        xlabel = 'Actual FI brightness'
+        ylabel = 'Predicted FI brightness'
+
+    # Scatter plot (don't pass highlight_sample to scatter)
+    ax.scatter(
+        x_vals,
+        y_vals,
+        alpha=marker_alpha,
+        s=marker_size,
+        c=color,
+        edgecolors='k',
+        linewidth=0.5,
+        **kwargs,
+    )
+
+    # Perfect prediction line (diagonal in plotted coordinates)
+    all_values = np.concatenate([x_vals, y_vals])
+    val_min, val_max = all_values.min(), all_values.max()
+    padding = (val_max - val_min) * 0.1 if val_max > val_min else 0.1
+    plot_lim = [val_min - padding, val_max + padding]
+
+    ax.plot(
+        plot_lim,
+        plot_lim,
+        'k--',
+        lw=2,
+        alpha=0.5,
+        label='Perfect prediction',
+    )
+
+    # Labels and title
+    ax.set_xlabel(xlabel)
+    ax.set_ylabel(ylabel)
+    
+    if show_metrics:
+        # Metrics always computed using true vs predicted ordering
+        r2 = r2_score(y_true, y_pred)
+        rmse = np.sqrt(mean_squared_error(y_true, y_pred))
+        ax.set_title(f'{model_name}\nR²={r2:.4f}, RMSE={rmse:.4f}')
+    else:
+        ax.set_title(model_name)
+    
+    # Set limits and grid
+    ax.set_xlim(plot_lim)
+    ax.set_ylim(plot_lim)
+    ax.grid(True, alpha=0.3)
+    ax.legend()
+    
+    # Highlight a specific sample if provided
+    if highlight_sample is not None:
+        highlight_name = highlight_sample.get('name', '')
+        highlight_actual = highlight_sample.get('actual')
+        highlight_pred = highlight_sample.get('predicted')
+        
+        if highlight_actual is not None and highlight_pred is not None:
+            # Determine coordinates based on axis inversion
+            if invert_axes:
+                highlight_x = highlight_pred
+                highlight_y = highlight_actual
+            else:
+                highlight_x = highlight_actual
+                highlight_y = highlight_pred
+            
+            # Plot highlighted point in red with larger marker
+            ax.scatter(
+                [highlight_x],
+                [highlight_y],
+                s=marker_size * 1.5,
+                c='red',
+                edgecolors='darkred',
+                linewidth=1.5,
+                zorder=5,
+                marker='o'
+            )
+            
+            # Add text label next to the point
+            if highlight_name:
+                offset_x = (plot_lim[1] - plot_lim[0]) * 0.02
+                offset_y = (plot_lim[1] - plot_lim[0]) * 0.02
+                ax.text(
+                    highlight_x + offset_x,
+                    highlight_y + offset_y,
+                    highlight_name,
+                    fontsize=10,
+                    fontweight='bold',
+                    color='darkred',
+                    bbox=dict(boxstyle='round,pad=0.3', facecolor='yellow', alpha=0.3, edgecolor='darkred', linewidth=0.5)
+                )
+
+
+def plot_error_distribution(
+    ax,
+    residuals: np.ndarray,
+    model_name: str,
+    color: str = "steelblue",
+    bins: int = 15,
+    **kwargs
+) -> None:
+    """
+    Plot residual/error distribution with standardized formatting.
+
+    Parameters
+    ----------
+    ax : matplotlib.axes.Axes
+        Axes to plot on.
+    residuals : np.ndarray
+        Residual values (y_true - y_pred).
+    model_name : str
+        Model name for title.
+    color : str, optional
+        Histogram color. Default: "steelblue".
+    bins : int, optional
+        Number of histogram bins. Default: 15.
+    **kwargs
+        Additional arguments passed to ax.hist().
+
+    Notes
+    -----
+    Assumes global plot style is already applied.
+    Adds mean line and zero reference line.
+    """
+    # Histogram
+    ax.hist(
+        residuals, 
+        bins=bins, 
+        alpha=0.7, 
+        color=color,
+        edgecolor='black',
+        **kwargs
+    )
+    
+    # Mean line
+    mean_resid = residuals.mean()
+    ax.axvline(
+        mean_resid, 
+        color='red', 
+        linestyle='--', 
+        linewidth=2,
+        label=f'Mean: {mean_resid:.4f}'
+    )
+    
+    # Zero reference
+    ax.axvline(0, color='black', linestyle='-', linewidth=1, alpha=0.3)
+    
+    # Labels
+    ax.set_xlabel('Residuals (Actual - Predicted)')
+    ax.set_ylabel('Count')
+    ax.set_title(f'{model_name} Residuals')
+    ax.legend()
+    ax.grid(True, alpha=0.3, axis='y')
