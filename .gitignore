@@ -99,3 +99,12 @@ logs/
 .nv/
 .cache/
 data/mlde/mlde_rounds/rnd*_processed_data.csv
+
+
+# Ignore all data files in notebooks folder. These are derived from top level data folder
+notebooks/**/*.csv
+notebooks/**/*.CSV
+notebooks/**/*.gz
+notebooks/**/*.txt
+*.png
+*.html
