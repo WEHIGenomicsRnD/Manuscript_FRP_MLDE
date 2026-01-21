@@ -21,7 +21,7 @@ eval "$(micromamba shell hook --shell=bash)";
 micromamba activate ${BASE_DIR}.micromamba/envs/mlde_gpu;
 
 python ${BASE_DIR}scripts/nll_generation/score_entire_seq.py \
-    --input-fasta ${BASE_DIR}data/sequences/miRFPnano3_mutants.fasta \
-    --output-csv ${BASE_DIR}data/plm/miRFPnano3_mutants_nll_scores.csv.gz \
+    --input-fasta ${BASE_DIR}data/sequences/miRFP670nano3_tested_seqs.fasta \
+    --output-csv ${BASE_DIR}data/plm/miRFP670nano3_tested_seqs_nll_scores.csv.gz \
     --model-type esm3_open \
     --device cuda
