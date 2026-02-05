@@ -101,10 +101,12 @@ logs/
 data/mlde/mlde_rounds/rnd*_processed_data.csv
 
 
-# Ignore all data files in notebooks folder. These are derived from top level data folder
+# Ignore all data files in notebooks folder. These are derived data from top level data folder in the repo
 notebooks/**/*.csv
 notebooks/**/*.CSV
 notebooks/**/*.gz
 notebooks/**/*.txt
+notebooks/**/*.fasta
+notebooks/**/*.pkl
 *.png
 *.html

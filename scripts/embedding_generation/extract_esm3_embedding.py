@@ -189,7 +189,7 @@ if __name__ == "__main__":
     )
     args = parser.parse_args()
 
-    get_batch_mean_embeddings(
+    result_df = get_batch_mean_embeddings(
         fasta_file=args.fasta_file,
         device_name=args.device_name,
         batch_size=args.batch_size,
@@ -197,4 +197,4 @@ if __name__ == "__main__":
     )
     # CLI feedback
     print(f"Done! Wrote embeddings to {args.output_file}")
-    print(f"DataFrame shape: {df.shape}")
+    print(f"DataFrame shape: {result_df.shape}")

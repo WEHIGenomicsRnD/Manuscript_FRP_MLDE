@@ -37,7 +37,7 @@ The workflow enables efficient exploration of protein sequence space through act
 4. **Install as Jupyter kernel** (for notebook execution):
    ```bash
    python -m ipykernel install --user --name=mlde_gpu --display-name="mlde_gpu"
-   ``
+   ```
 
 Note if Copilot gets stuck on "Retrieving Notebook summary" try:
 ```bash
@@ -72,16 +72,12 @@ The reload the developer window.
   - Improve expression yield
   - Enhance brightness (fluorescence intensity)
 
-### To Do list for manuscript
-
-- Should look at the top hits from MLDE and see if they exist across evolution for the parental protein
-
 ## Contributing
 
 This is a research manuscript repository. For questions or collaboration inquiries, please contact the authors.
 
 ## License
 
-[Specify license - e.g., MIT, Apache 2.0, or proprietary]
+See LICENSE file for details
 
 **Repository Status**: Active development for manuscript preparation
