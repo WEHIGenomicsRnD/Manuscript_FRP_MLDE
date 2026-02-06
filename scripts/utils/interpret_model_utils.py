@@ -824,22 +824,28 @@ def compute_additive_baseline(
     Notes
     -----
     Multi-mutants without all component singles are skipped.
-    Additive prediction = sum of (single_activity - wildtype_activity) + wildtype_activity
+    For WT-normalized data (WT=1.0):
+        Additive prediction = 1.0 + sum of (single_activity - 1.0)
+    This represents the sum of deviations from wild-type.
+
+    Example: If A23F has FI=1.2 and G45D has FI=1.3:
+        Additive = 1.0 + (1.2-1.0) + (1.3-1.0) = 1.0 + 0.2 + 0.3 = 1.5
+        NOT 1.2 + 1.3 = 2.5 (incorrect)
     """
     additive_preds = []
     valid_sample_ids = []
-    
+
     # Create lookup for single mutant activities
     single_dict = dict(zip(single_df[id_col], single_df[activity_col]))
-    
+
     for idx, row in multi_df.iterrows():
         sample_id = row[id_col]
         components = parse_multimutant(sample_id)
-        
+
         if components is None:
             warnings.warn(f"Could not parse {sample_id}; skipping additive baseline.")
             continue
-        
+
         # Check if all components exist
         missing = [c for c in components if c not in single_dict]
         if missing:
@@ -848,9 +854,10 @@ def compute_additive_baseline(
                 "skipping additive baseline."
             )
             continue
-        
-        # Sum single-mutant activities (each already relative to wild-type)
-        additive_pred = sum(single_dict[c] for c in components)
+
+        # CORRECTED: For WT=1 normalized data, sum deviations from WT
+        # Additive prediction = 1.0 + Σ(single - 1.0)
+        additive_pred = 1.0 + sum(single_dict[c] - 1.0 for c in components)
         additive_preds.append(additive_pred)
         valid_sample_ids.append(sample_id)
     
