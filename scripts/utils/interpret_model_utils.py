@@ -394,6 +394,11 @@ def train_gp(
     """
     Train a SingleTaskGP with ConstantMean and RBF kernel.
 
+    **Improvements** (added 2026-02-06):
+    - Input normalization: Normalize(d) transforms inputs to [0, 1] hypercube
+    - Output standardization: Standardize(m) transforms outputs to mean=0, std=1
+    - Benefits: Better kernel lengthscale conditioning, numerical stability
+
     Parameters
     ----------
     X : np.ndarray
@@ -406,12 +411,20 @@ def train_gp(
     Returns
     -------
     torch.nn.Module
-        Fitted SingleTaskGP model.
+        Fitted SingleTaskGP model with input/output transforms.
     """
+    from botorch.models.transforms import Normalize, Standardize
+
     X_tensor = torch.from_numpy(X).float()
     y_tensor = torch.from_numpy(y).float().unsqueeze(-1)
 
-    gp = SingleTaskGP(X_tensor, y_tensor)
+    # Add transforms for better conditioning
+    gp = SingleTaskGP(
+        X_tensor,
+        y_tensor,
+        input_transform=Normalize(d=X_tensor.shape[-1]),  # Normalize inputs to [0,1]
+        outcome_transform=Standardize(m=1),  # Standardize outputs to mean 0, std 1
+    )
     mll = ExactMarginalLogLikelihood(gp.likelihood, gp)
     fit_gpytorch_mll(mll)
 
