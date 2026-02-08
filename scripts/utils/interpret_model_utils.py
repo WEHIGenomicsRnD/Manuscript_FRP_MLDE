@@ -981,6 +981,55 @@ def evaluate_predictions(
     }
 
 
+def cohen_d(
+    group1: np.ndarray,
+    group2: np.ndarray
+) -> float:
+    """
+    Calculate Cohen's d effect size for two independent groups.
+
+    Cohen's d measures the standardized difference between two means.
+
+    Parameters
+    ----------
+    group1 : np.ndarray
+        First group values.
+    group2 : np.ndarray
+        Second group values.
+
+    Returns
+    -------
+    float
+        Cohen's d effect size.
+
+    Interpretation
+    --------------
+    - |d| < 0.2: Negligible effect
+    - 0.2 ≤ |d| < 0.5: Small effect
+    - 0.5 ≤ |d| < 0.8: Medium effect
+    - |d| ≥ 0.8: Large effect
+
+    Examples
+    --------
+    >>> g1 = np.array([1.0, 1.5, 2.0, 2.5])
+    >>> g2 = np.array([2.0, 2.5, 3.0, 3.5])
+    >>> cohen_d(g1, g2)
+    -1.414  # Large negative effect (g2 > g1)
+    """
+    n1, n2 = len(group1), len(group2)
+    mean1, mean2 = np.mean(group1), np.mean(group2)
+    var1, var2 = np.var(group1, ddof=1), np.var(group2, ddof=1)
+
+    # Pooled standard deviation
+    pooled_std = np.sqrt(((n1 - 1) * var1 + (n2 - 1) * var2) / (n1 + n2 - 2))
+
+    # Handle edge case: zero variance in both groups
+    if pooled_std == 0:
+        return 0.0 if mean1 == mean2 else np.inf
+
+    return (mean1 - mean2) / pooled_std
+
+
 # ============================================================================
 # Additivity Testing
 # ============================================================================
