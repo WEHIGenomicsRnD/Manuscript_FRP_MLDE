@@ -671,6 +671,276 @@ def loocv(
     return result
 
 
+def kfold_cv_with_pca(
+    X_embeddings: np.ndarray,
+    y: np.ndarray,
+    k: int = 5,
+    n_components: int = 3,
+    model_type: str = 'gp',
+    random_state: int = 42
+) -> Dict[str, np.ndarray]:
+    """
+    K-fold cross-validation with PCA fitted inside each fold.
+
+    Prevents data leakage by ensuring test set doesn't influence PCA transformation.
+
+    Parameters
+    ----------
+    X_embeddings : np.ndarray
+        Raw embedding features (n_samples, n_features).
+    y : np.ndarray
+        Target values (n_samples,).
+    k : int, optional
+        Number of folds. Default: 5.
+    n_components : int, optional
+        Number of PCA components to retain. Default: 3.
+    model_type : str, optional
+        Model type ('gp', 'ridge', 'lasso', 'rf', 'xgboost', 'dummy_mean', 'dummy_median').
+        Default: 'gp'.
+    random_state : int, optional
+        Random seed. Default: 42.
+
+    Returns
+    -------
+    Dict[str, np.ndarray]
+        Dictionary with 'y_true', 'y_pred', 'fold_indices'.
+    """
+    kf = KFold(n_splits=k, shuffle=True, random_state=random_state)
+    y_pred_all = np.zeros_like(y, dtype=float)
+    y_true_all = np.zeros_like(y, dtype=float)
+    fold_indices = np.zeros_like(y, dtype=int)
+
+    for fold_idx, (train_idx, test_idx) in enumerate(kf.split(X_embeddings)):
+        X_train_emb = X_embeddings[train_idx]
+        X_test_emb = X_embeddings[test_idx]
+        y_train = y[train_idx]
+        y_test = y[test_idx]
+
+        # Fit PCA on training data only
+        scaler = StandardScaler()
+        X_train_scaled = scaler.fit_transform(X_train_emb)
+        X_test_scaled = scaler.transform(X_test_emb)
+
+        pca = PCA(n_components=n_components, random_state=random_state)
+        X_train_pca = pca.fit_transform(X_train_scaled)
+        X_test_pca = pca.transform(X_test_scaled)
+
+        # Train model on PCA-transformed training data
+        if model_type == 'gp':
+            model = train_gp(X_train_pca, y_train)
+            y_pred_fold, _ = predict_gp(model, X_test_pca)
+        elif model_type == 'ridge':
+            model = train_ridge(X_train_pca, y_train)
+            y_pred_fold = model.predict(X_test_pca)
+        elif model_type == 'lasso':
+            model = train_lasso(X_train_pca, y_train)
+            y_pred_fold = model.predict(X_test_pca)
+        elif model_type == 'rf':
+            model = train_random_forest(X_train_pca, y_train)
+            y_pred_fold = model.predict(X_test_pca)
+        elif model_type == 'xgboost':
+            model = train_xgboost(X_train_pca, y_train)
+            y_pred_fold = model.predict(X_test_pca)
+        elif model_type == 'dummy_mean':
+            y_pred_fold = np.full_like(y_test, fill_value=np.mean(y_train))
+        elif model_type == 'dummy_median':
+            y_pred_fold = np.full_like(y_test, fill_value=np.median(y_train))
+        else:
+            raise ValueError(f"Unknown model type: {model_type}")
+
+        # Store predictions
+        y_pred_all[test_idx] = y_pred_fold
+        y_true_all[test_idx] = y_test
+        fold_indices[test_idx] = fold_idx
+
+    return {
+        'y_true': y_true_all,
+        'y_pred': y_pred_all,
+        'fold_indices': fold_indices
+    }
+
+
+def loocv_with_pca(
+    X_embeddings: np.ndarray,
+    y: np.ndarray,
+    n_components: int = 3,
+    model_type: str = 'gp'
+) -> Dict[str, np.ndarray]:
+    """
+    Leave-One-Out CV with PCA fitted inside each fold.
+
+    Parameters
+    ----------
+    X_embeddings : np.ndarray
+        Raw embedding features (n_samples, n_features).
+    y : np.ndarray
+        Target values (n_samples,).
+    n_components : int, optional
+        Number of PCA components. Default: 3.
+    model_type : str, optional
+        Model type. Default: 'gp'.
+
+    Returns
+    -------
+    Dict[str, np.ndarray]
+        Dictionary with 'y_true', 'y_pred'.
+    """
+    loo = LeaveOneOut()
+    y_pred_all = np.zeros_like(y, dtype=float)
+
+    for train_idx, test_idx in loo.split(X_embeddings):
+        X_train_emb = X_embeddings[train_idx]
+        X_test_emb = X_embeddings[test_idx]
+        y_train = y[train_idx]
+        y_test = y[test_idx]
+
+        # Fit PCA on training data only
+        scaler = StandardScaler()
+        X_train_scaled = scaler.fit_transform(X_train_emb)
+        X_test_scaled = scaler.transform(X_test_emb)
+
+        pca = PCA(n_components=n_components)
+        X_train_pca = pca.fit_transform(X_train_scaled)
+        X_test_pca = pca.transform(X_test_scaled)
+
+        # Train and predict
+        if model_type == 'gp':
+            model = train_gp(X_train_pca, y_train)
+            y_pred_fold, _ = predict_gp(model, X_test_pca)
+        elif model_type == 'ridge':
+            model = train_ridge(X_train_pca, y_train)
+            y_pred_fold = model.predict(X_test_pca)
+        elif model_type == 'lasso':
+            model = train_lasso(X_train_pca, y_train)
+            y_pred_fold = model.predict(X_test_pca)
+        elif model_type == 'rf':
+            model = train_random_forest(X_train_pca, y_train)
+            y_pred_fold = model.predict(X_test_pca)
+        elif model_type == 'xgboost':
+            model = train_xgboost(X_train_pca, y_train)
+            y_pred_fold = model.predict(X_test_pca)
+        elif model_type == 'dummy_mean':
+            y_pred_fold = np.full_like(y_test, fill_value=np.mean(y_train))
+        elif model_type == 'dummy_median':
+            y_pred_fold = np.full_like(y_test, fill_value=np.median(y_train))
+        else:
+            raise ValueError(f"Unknown model type: {model_type}")
+
+        y_pred_all[test_idx] = y_pred_fold
+
+    return {
+        'y_true': y,
+        'y_pred': y_pred_all
+    }
+
+
+def plot_learning_curves(
+    X_embeddings: np.ndarray,
+    y: np.ndarray,
+    n_components: int = 3,
+    model_type: str = 'gp',
+    train_sizes: Optional[np.ndarray] = None,
+    cv: int = 5,
+    random_state: int = 42
+) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """
+    Generate learning curves with nested PCA to diagnose overfitting.
+
+    Parameters
+    ----------
+    X_embeddings : np.ndarray
+        Raw embedding features.
+    y : np.ndarray
+        Target values.
+    n_components : int, optional
+        Number of PCA components. Default: 3.
+    model_type : str, optional
+        Model type. Default: 'gp'.
+    train_sizes : Optional[np.ndarray], optional
+        Fraction or absolute numbers of training samples. Default: None.
+    cv : int, optional
+        Number of CV folds. Default: 5.
+    random_state : int, optional
+        Random seed. Default: 42.
+
+    Returns
+    -------
+    Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]
+        (train_sizes_abs, train_scores_mean, train_scores_std, val_scores_mean, val_scores_std)
+    """
+    if train_sizes is None:
+        train_sizes = np.linspace(0.3, 1.0, 8)
+
+    n_samples = len(y)
+    kf = KFold(n_splits=cv, shuffle=True, random_state=random_state)
+
+    train_sizes_abs = []
+    train_scores_mean = []
+    train_scores_std = []
+    val_scores_mean = []
+    val_scores_std = []
+
+    for train_size in train_sizes:
+        n_train = int(n_samples * train_size) if train_size <= 1 else int(train_size)
+        train_scores_fold = []
+        val_scores_fold = []
+
+        for train_idx, test_idx in kf.split(X_embeddings):
+            # Subset training data to desired size
+            train_idx_subset = train_idx[:n_train]
+
+            X_train_emb = X_embeddings[train_idx_subset]
+            X_test_emb = X_embeddings[test_idx]
+            y_train = y[train_idx_subset]
+            y_test = y[test_idx]
+
+            # Fit PCA on training subset
+            scaler = StandardScaler()
+            X_train_scaled = scaler.fit_transform(X_train_emb)
+            X_test_scaled = scaler.transform(X_test_emb)
+
+            pca = PCA(n_components=n_components, random_state=random_state)
+            X_train_pca = pca.fit_transform(X_train_scaled)
+            X_test_pca = pca.transform(X_test_scaled)
+
+            # Train model
+            if model_type == 'gp':
+                model = train_gp(X_train_pca, y_train)
+                y_train_pred, _ = predict_gp(model, X_train_pca)
+                y_test_pred, _ = predict_gp(model, X_test_pca)
+            elif model_type == 'ridge':
+                model = train_ridge(X_train_pca, y_train)
+                y_train_pred = model.predict(X_train_pca)
+                y_test_pred = model.predict(X_test_pca)
+            elif model_type == 'rf':
+                model = train_random_forest(X_train_pca, y_train)
+                y_train_pred = model.predict(X_train_pca)
+                y_test_pred = model.predict(X_test_pca)
+            else:
+                raise ValueError(f"Model type {model_type} not supported for learning curves")
+
+            # Compute R² scores
+            train_r2 = r2_score(y_train, y_train_pred)
+            val_r2 = r2_score(y_test, y_test_pred)
+
+            train_scores_fold.append(train_r2)
+            val_scores_fold.append(val_r2)
+
+        train_sizes_abs.append(n_train)
+        train_scores_mean.append(np.mean(train_scores_fold))
+        train_scores_std.append(np.std(train_scores_fold))
+        val_scores_mean.append(np.mean(val_scores_fold))
+        val_scores_std.append(np.std(val_scores_fold))
+
+    return (
+        np.array(train_sizes_abs),
+        np.array(train_scores_mean),
+        np.array(train_scores_std),
+        np.array(val_scores_mean),
+        np.array(val_scores_std)
+    )
+
+
 # ============================================================================
 # Metrics & Evaluation
 # ============================================================================
