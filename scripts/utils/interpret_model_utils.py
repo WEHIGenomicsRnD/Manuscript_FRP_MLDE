@@ -1023,6 +1023,10 @@ def cohen_d(
     # Pooled standard deviation
     pooled_std = np.sqrt(((n1 - 1) * var1 + (n2 - 1) * var2) / (n1 + n2 - 2))
 
+    # Handle edge case: zero variance in both groups
+    if pooled_std == 0:
+        return 0.0 if mean1 == mean2 else np.inf
+
     return (mean1 - mean2) / pooled_std
 
 
