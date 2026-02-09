@@ -37,6 +37,19 @@ notebooks/workflow_name/
 - `notebooks/experiments/cfps/` - Experimental results by round
 - `data/mlde/` - Processed datasets and round summaries
 - `scripts/utils/` - Shared utilities (plotting, formatting)
+- `.claude/plans/` - Implementation plans (when using plan mode)
+
+---
+
+## Plan Mode
+
+When using plan mode to design implementation approaches:
+- **Save plans to**: `.claude/plans/<descriptive-name>.md` within the **project directory** (NOT home directory)
+  - Full path: `/vast/projects/G000448_Protein_Design/Repos/Manuscript_FRP_MLDE/.claude/plans/`
+- Plans should include: context, approach, file locations, verification steps
+- Use `EnterPlanMode` for non-trivial implementation tasks
+- Use `ExitPlanMode` when plan is ready for user approval
+- The `.claude/` directory is gitignored and project-specific
 
 ---
 
