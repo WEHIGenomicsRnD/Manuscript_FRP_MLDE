@@ -1197,6 +1197,177 @@ def compute_additive_baseline(
 
 
 # ============================================================================
+# Structural Distance Utilities
+# ============================================================================
+
+def get_ca_coordinates(
+    structure, residue_num: int, chain_id: str = "A"
+) -> Optional[np.ndarray]:
+    """
+    Get C-alpha coordinates for a specified residue.
+
+    Parameters
+    ----------
+    structure : Bio.PDB.Structure.Structure
+        BioPython structure object from PDBParser.
+    residue_num : int
+        Residue number (1-indexed, as in PDB).
+    chain_id : str, optional
+        Chain identifier (default "A").
+
+    Returns
+    -------
+    Optional[np.ndarray]
+        xyz coordinates [x, y, z] as numpy array, or None if CA atom not found.
+    """
+    try:
+        model = structure[0]  # First model
+        chain = model[chain_id]
+        residue = chain[residue_num]
+        ca_atom = residue["CA"]
+        return ca_atom.get_coord()
+    except (KeyError, Exception):
+        return None
+
+
+def get_ca_distance(
+    structure, res1: int, res2: int, chain_id: str = "A"
+) -> Optional[float]:
+    """
+    Compute Euclidean distance between C-alpha atoms of two residues.
+
+    Parameters
+    ----------
+    structure : Bio.PDB.Structure.Structure
+        BioPython structure object.
+    res1 : int
+        First residue number (1-indexed).
+    res2 : int
+        Second residue number (1-indexed).
+    chain_id : str, optional
+        Chain identifier (default "A").
+
+    Returns
+    -------
+    Optional[float]
+        Distance in Angstroms, or None if either CA atom not found.
+    """
+    coord1 = get_ca_coordinates(structure, res1, chain_id)
+    coord2 = get_ca_coordinates(structure, res2, chain_id)
+
+    if coord1 is None or coord2 is None:
+        return None
+
+    return float(np.linalg.norm(coord1 - coord2))
+
+
+def compute_triple_distances(
+    structure, positions: List[int], chain_id: str = "A"
+) -> dict:
+    """
+    Compute all pairwise C-alpha distances for a triple mutant.
+
+    For 3 mutated positions, computes all 3 pairwise distances plus
+    summary statistics (mean, min, max) and triangle area.
+
+    Parameters
+    ----------
+    structure : Bio.PDB.Structure.Structure
+        BioPython structure object.
+    positions : List[int]
+        List of 3 residue positions (1-indexed).
+    chain_id : str, optional
+        Chain identifier (default "A").
+
+    Returns
+    -------
+    dict
+        Dictionary with keys:
+        - 'pairs': dict mapping (pos1, pos2) tuples to distances
+        - 'mean': mean of 3 pairwise distances
+        - 'min': minimum pairwise distance
+        - 'max': maximum pairwise distance
+        - 'area': triangle area (Heron's formula), 0 if any distance missing
+
+    Raises
+    ------
+    ValueError
+        If positions list does not contain exactly 3 elements.
+    """
+    if len(positions) != 3:
+        raise ValueError(f"Expected 3 positions, got {len(positions)}")
+
+    # Sort positions for consistent ordering
+    pos = sorted(positions)
+
+    # Compute all 3 pairwise distances
+    d12 = get_ca_distance(structure, pos[0], pos[1], chain_id)
+    d13 = get_ca_distance(structure, pos[0], pos[2], chain_id)
+    d23 = get_ca_distance(structure, pos[1], pos[2], chain_id)
+
+    pairs = {
+        (pos[0], pos[1]): d12,
+        (pos[0], pos[2]): d13,
+        (pos[1], pos[2]): d23,
+    }
+
+    # Summary statistics
+    distances = [d for d in [d12, d13, d23] if d is not None]
+
+    if len(distances) == 3:
+        mean_dist = float(np.mean(distances))
+        min_dist = float(np.min(distances))
+        max_dist = float(np.max(distances))
+
+        # Triangle area using Heron's formula: A = sqrt(s(s-a)(s-b)(s-c))
+        # where s = (a+b+c)/2 is the semi-perimeter
+        s = sum(distances) / 2
+        area = np.sqrt(s * (s - d12) * (s - d13) * (s - d23))
+    else:
+        mean_dist = None
+        min_dist = None
+        max_dist = None
+        area = 0.0
+
+    return {
+        "pairs": pairs,
+        "mean": mean_dist,
+        "min": min_dist,
+        "max": max_dist,
+        "area": float(area),
+    }
+
+
+def parse_positions_from_sample_id(sample_id: str) -> List[int]:
+    """
+    Extract residue positions from a multi-mutant sample ID.
+
+    Uses existing parse_multimutant() and parse_mutation() utilities.
+
+    Parameters
+    ----------
+    sample_id : str
+        Multi-mutant sample ID, e.g., "A2L_K6G_H39Q".
+
+    Returns
+    -------
+    List[int]
+        List of residue positions (1-indexed), e.g., [2, 6, 39].
+
+    Examples
+    --------
+    >>> parse_positions_from_sample_id("A2L_K6G_H39Q")
+    [2, 6, 39]
+    """
+    mutations = parse_multimutant(sample_id)
+    positions = []
+    for mut in mutations:
+        _, pos, _ = parse_mutation(mut)
+        positions.append(pos)
+    return positions
+
+
+# ============================================================================
 # Visualization Utilities
 # ============================================================================
 
