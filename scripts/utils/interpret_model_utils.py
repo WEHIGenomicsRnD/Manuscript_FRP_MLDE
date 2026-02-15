@@ -604,6 +604,12 @@ def kfold_cv(
         X_train, X_test = X[train_idx], X[test_idx]
         y_train, y_test = y[train_idx], y[test_idx]
 
+        # Scale features for fair comparison with PCA pipeline
+        # Tree models (RF, XGBoost) are scale-invariant, but GP/Ridge/Lasso require scaling
+        scaler = StandardScaler()
+        X_train = scaler.fit_transform(X_train)
+        X_test = scaler.transform(X_test)
+
         if model_type == "gp":
             model = train_gp(X_train, y_train)
             y_pred, y_std = predict_gp(model, X_test)
@@ -678,6 +684,11 @@ def loocv(
     for train_idx, test_idx in loo.split(X):
         X_train, X_test = X[train_idx], X[test_idx]
         y_train, y_test = y[train_idx], y[test_idx]
+
+        # Scale features for fair comparison with PCA pipeline
+        scaler = StandardScaler()
+        X_train = scaler.fit_transform(X_train)
+        X_test = scaler.transform(X_test)
 
         if model_type == "gp":
             model = train_gp(X_train, y_train)
