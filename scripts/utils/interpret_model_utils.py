@@ -484,19 +484,55 @@ def train_random_forest(
 def train_xgboost(
     X: np.ndarray,
     y: np.ndarray,
+    X_val: Optional[np.ndarray] = None,
+    y_val: Optional[np.ndarray] = None,
     n_estimators: int = 100,
     learning_rate: float = 0.1,
+    early_stopping_rounds: Optional[int] = 10,
     random_state: int = 42,
 ) -> "xgb.XGBRegressor":
-    """Train XGBoost regression model."""
+    """
+    Train XGBoost with Tweedie objective and optional early stopping.
+
+    Parameters
+    ----------
+    X : np.ndarray
+        Training features, shape (n_samples, n_features).
+    y : np.ndarray
+        Training targets, shape (n_samples,).
+    X_val : Optional[np.ndarray], optional
+        Validation features for early stopping. Default: None.
+    y_val : Optional[np.ndarray], optional
+        Validation targets for early stopping. Default: None.
+    n_estimators : int, optional
+        Maximum number of boosting rounds. Default: 100.
+    learning_rate : float, optional
+        Learning rate. Default: 0.1.
+    early_stopping_rounds : Optional[int], optional
+        Stop if validation metric doesn't improve for this many rounds.
+        Only active when X_val is provided. Default: 10.
+    random_state : int, optional
+        Random seed. Default: 42.
+
+    Returns
+    -------
+    xgb.XGBRegressor
+        Fitted XGBoost model.
+    """
     if not HAS_XGBOOST:
         raise ImportError("XGBoost not installed.")
     model = xgb.XGBRegressor(
+        objective="reg:tweedie",
         n_estimators=n_estimators,
         learning_rate=learning_rate,
+        early_stopping_rounds=early_stopping_rounds if X_val is not None else None,
         random_state=random_state,
     )
-    model.fit(X, y)
+    fit_kwargs = {}
+    if X_val is not None and y_val is not None:
+        fit_kwargs["eval_set"] = [(X_val, y_val)]
+        fit_kwargs["verbose"] = False
+    model.fit(X, y, **fit_kwargs)
     return model
 
 
@@ -548,7 +584,7 @@ def kfold_cv(
     k : int, optional
         Number of folds. Default: 5.
     model_type : str, optional
-        One of: "gp", "ridge", "lasso", "rf", "xgboost". Default: "gp".
+        One of: "gp", "ridge", "lasso", "rf", "xgboost", "dummy_mean", "dummy_median". Default: "gp".
     random_state : int, optional
         Random seed. Default: 42.
 
@@ -584,8 +620,17 @@ def kfold_cv(
         elif model_type == "xgboost":
             if not HAS_XGBOOST:
                 raise ImportError("XGBoost not installed.")
-            model = train_xgboost(X_train, y_train)
+            # Hold out 20% of training fold for early stopping
+            from sklearn.model_selection import train_test_split
+            X_tr, X_es, y_tr, y_es = train_test_split(
+                X_train, y_train, test_size=0.2, random_state=random_state
+            )
+            model = train_xgboost(X_tr, y_tr, X_val=X_es, y_val=y_es)
             y_pred = model.predict(X_test)
+        elif model_type == "dummy_mean":
+            y_pred = np.full(len(y_test), fill_value=np.mean(y_train))
+        elif model_type == "dummy_median":
+            y_pred = np.full(len(y_test), fill_value=np.median(y_train))
         else:
             raise ValueError(f"Unknown model_type: {model_type}")
 
@@ -618,7 +663,7 @@ def loocv(
     y : np.ndarray
         Targets, shape (n_samples,).
     model_type : str, optional
-        One of: "gp", "ridge", "lasso", "rf", "xgboost". Default: "gp".
+        One of: "gp", "ridge", "lasso", "rf", "xgboost", "dummy_mean", "dummy_median". Default: "gp".
 
     Returns
     -------
@@ -652,8 +697,17 @@ def loocv(
         elif model_type == "xgboost":
             if not HAS_XGBOOST:
                 raise ImportError("XGBoost not installed.")
-            model = train_xgboost(X_train, y_train)
+            # Hold out 20% of training fold for early stopping
+            from sklearn.model_selection import train_test_split
+            X_tr, X_es, y_tr, y_es = train_test_split(
+                X_train, y_train, test_size=0.2, random_state=42
+            )
+            model = train_xgboost(X_tr, y_tr, X_val=X_es, y_val=y_es)
             y_pred = model.predict(X_test)
+        elif model_type == "dummy_mean":
+            y_pred = np.array([np.mean(y_train)])
+        elif model_type == "dummy_median":
+            y_pred = np.array([np.median(y_train)])
         else:
             raise ValueError(f"Unknown model_type: {model_type}")
 
@@ -739,7 +793,12 @@ def kfold_cv_with_pca(
             model = train_random_forest(X_train_pca, y_train)
             y_pred_fold = model.predict(X_test_pca)
         elif model_type == 'xgboost':
-            model = train_xgboost(X_train_pca, y_train)
+            # Hold out 20% of training fold for early stopping
+            from sklearn.model_selection import train_test_split
+            X_tr, X_es, y_tr, y_es = train_test_split(
+                X_train_pca, y_train, test_size=0.2, random_state=random_state
+            )
+            model = train_xgboost(X_tr, y_tr, X_val=X_es, y_val=y_es)
             y_pred_fold = model.predict(X_test_pca)
         elif model_type == 'dummy_mean':
             y_pred_fold = np.full_like(y_test, fill_value=np.mean(y_train))
@@ -817,7 +876,12 @@ def loocv_with_pca(
             model = train_random_forest(X_train_pca, y_train)
             y_pred_fold = model.predict(X_test_pca)
         elif model_type == 'xgboost':
-            model = train_xgboost(X_train_pca, y_train)
+            # Hold out 20% of training fold for early stopping
+            from sklearn.model_selection import train_test_split
+            X_tr, X_es, y_tr, y_es = train_test_split(
+                X_train_pca, y_train, test_size=0.2, random_state=42
+            )
+            model = train_xgboost(X_tr, y_tr, X_val=X_es, y_val=y_es)
             y_pred_fold = model.predict(X_test_pca)
         elif model_type == 'dummy_mean':
             y_pred_fold = np.full_like(y_test, fill_value=np.mean(y_train))
