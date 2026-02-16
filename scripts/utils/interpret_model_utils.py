@@ -28,7 +28,7 @@ from sklearn.model_selection import KFold, LeaveOneOut
 from sklearn.linear_model import Ridge, Lasso
 from sklearn.ensemble import RandomForestRegressor
 from sklearn.metrics import r2_score, mean_squared_error
-from scipy.stats import pearsonr, spearmanr
+from scipy.stats import pearsonr, spearmanr, kendalltau
 import torch
 from botorch.models import SingleTaskGP
 from botorch.fit import fit_gpytorch_mll
@@ -484,19 +484,55 @@ def train_random_forest(
 def train_xgboost(
     X: np.ndarray,
     y: np.ndarray,
+    X_val: Optional[np.ndarray] = None,
+    y_val: Optional[np.ndarray] = None,
     n_estimators: int = 100,
     learning_rate: float = 0.1,
+    early_stopping_rounds: Optional[int] = 10,
     random_state: int = 42,
 ) -> "xgb.XGBRegressor":
-    """Train XGBoost regression model."""
+    """
+    Train XGBoost with Tweedie objective and optional early stopping.
+
+    Parameters
+    ----------
+    X : np.ndarray
+        Training features, shape (n_samples, n_features).
+    y : np.ndarray
+        Training targets, shape (n_samples,).
+    X_val : Optional[np.ndarray], optional
+        Validation features for early stopping. Default: None.
+    y_val : Optional[np.ndarray], optional
+        Validation targets for early stopping. Default: None.
+    n_estimators : int, optional
+        Maximum number of boosting rounds. Default: 100.
+    learning_rate : float, optional
+        Learning rate. Default: 0.1.
+    early_stopping_rounds : Optional[int], optional
+        Stop if validation metric doesn't improve for this many rounds.
+        Only active when X_val is provided. Default: 10.
+    random_state : int, optional
+        Random seed. Default: 42.
+
+    Returns
+    -------
+    xgb.XGBRegressor
+        Fitted XGBoost model.
+    """
     if not HAS_XGBOOST:
         raise ImportError("XGBoost not installed.")
     model = xgb.XGBRegressor(
+        objective="reg:tweedie",
         n_estimators=n_estimators,
         learning_rate=learning_rate,
+        early_stopping_rounds=early_stopping_rounds if X_val is not None else None,
         random_state=random_state,
     )
-    model.fit(X, y)
+    fit_kwargs = {}
+    if X_val is not None and y_val is not None:
+        fit_kwargs["eval_set"] = [(X_val, y_val)]
+        fit_kwargs["verbose"] = False
+    model.fit(X, y, **fit_kwargs)
     return model
 
 
@@ -548,7 +584,7 @@ def kfold_cv(
     k : int, optional
         Number of folds. Default: 5.
     model_type : str, optional
-        One of: "gp", "ridge", "lasso", "rf", "xgboost". Default: "gp".
+        One of: "gp", "ridge", "lasso", "rf", "xgboost", "dummy_mean", "dummy_median". Default: "gp".
     random_state : int, optional
         Random seed. Default: 42.
 
@@ -568,6 +604,12 @@ def kfold_cv(
         X_train, X_test = X[train_idx], X[test_idx]
         y_train, y_test = y[train_idx], y[test_idx]
 
+        # Scale features for fair comparison with PCA pipeline
+        # Tree models (RF, XGBoost) are scale-invariant, but GP/Ridge/Lasso require scaling
+        scaler = StandardScaler()
+        X_train = scaler.fit_transform(X_train)
+        X_test = scaler.transform(X_test)
+
         if model_type == "gp":
             model = train_gp(X_train, y_train)
             y_pred, y_std = predict_gp(model, X_test)
@@ -584,8 +626,17 @@ def kfold_cv(
         elif model_type == "xgboost":
             if not HAS_XGBOOST:
                 raise ImportError("XGBoost not installed.")
-            model = train_xgboost(X_train, y_train)
+            # Hold out 20% of training fold for early stopping
+            from sklearn.model_selection import train_test_split
+            X_tr, X_es, y_tr, y_es = train_test_split(
+                X_train, y_train, test_size=0.2, random_state=random_state
+            )
+            model = train_xgboost(X_tr, y_tr, X_val=X_es, y_val=y_es)
             y_pred = model.predict(X_test)
+        elif model_type == "dummy_mean":
+            y_pred = np.full(len(y_test), fill_value=np.mean(y_train))
+        elif model_type == "dummy_median":
+            y_pred = np.full(len(y_test), fill_value=np.median(y_train))
         else:
             raise ValueError(f"Unknown model_type: {model_type}")
 
@@ -618,7 +669,7 @@ def loocv(
     y : np.ndarray
         Targets, shape (n_samples,).
     model_type : str, optional
-        One of: "gp", "ridge", "lasso", "rf", "xgboost". Default: "gp".
+        One of: "gp", "ridge", "lasso", "rf", "xgboost", "dummy_mean", "dummy_median". Default: "gp".
 
     Returns
     -------
@@ -633,6 +684,11 @@ def loocv(
     for train_idx, test_idx in loo.split(X):
         X_train, X_test = X[train_idx], X[test_idx]
         y_train, y_test = y[train_idx], y[test_idx]
+
+        # Scale features for fair comparison with PCA pipeline
+        scaler = StandardScaler()
+        X_train = scaler.fit_transform(X_train)
+        X_test = scaler.transform(X_test)
 
         if model_type == "gp":
             model = train_gp(X_train, y_train)
@@ -652,8 +708,17 @@ def loocv(
         elif model_type == "xgboost":
             if not HAS_XGBOOST:
                 raise ImportError("XGBoost not installed.")
-            model = train_xgboost(X_train, y_train)
+            # Hold out 20% of training fold for early stopping
+            from sklearn.model_selection import train_test_split
+            X_tr, X_es, y_tr, y_es = train_test_split(
+                X_train, y_train, test_size=0.2, random_state=42
+            )
+            model = train_xgboost(X_tr, y_tr, X_val=X_es, y_val=y_es)
             y_pred = model.predict(X_test)
+        elif model_type == "dummy_mean":
+            y_pred = np.array([np.mean(y_train)])
+        elif model_type == "dummy_median":
+            y_pred = np.array([np.median(y_train)])
         else:
             raise ValueError(f"Unknown model_type: {model_type}")
 
@@ -739,7 +804,12 @@ def kfold_cv_with_pca(
             model = train_random_forest(X_train_pca, y_train)
             y_pred_fold = model.predict(X_test_pca)
         elif model_type == 'xgboost':
-            model = train_xgboost(X_train_pca, y_train)
+            # Hold out 20% of training fold for early stopping
+            from sklearn.model_selection import train_test_split
+            X_tr, X_es, y_tr, y_es = train_test_split(
+                X_train_pca, y_train, test_size=0.2, random_state=random_state
+            )
+            model = train_xgboost(X_tr, y_tr, X_val=X_es, y_val=y_es)
             y_pred_fold = model.predict(X_test_pca)
         elif model_type == 'dummy_mean':
             y_pred_fold = np.full_like(y_test, fill_value=np.mean(y_train))
@@ -817,7 +887,12 @@ def loocv_with_pca(
             model = train_random_forest(X_train_pca, y_train)
             y_pred_fold = model.predict(X_test_pca)
         elif model_type == 'xgboost':
-            model = train_xgboost(X_train_pca, y_train)
+            # Hold out 20% of training fold for early stopping
+            from sklearn.model_selection import train_test_split
+            X_tr, X_es, y_tr, y_es = train_test_split(
+                X_train_pca, y_train, test_size=0.2, random_state=42
+            )
+            model = train_xgboost(X_tr, y_tr, X_val=X_es, y_val=y_es)
             y_pred_fold = model.predict(X_test_pca)
         elif model_type == 'dummy_mean':
             y_pred_fold = np.full_like(y_test, fill_value=np.mean(y_train))
@@ -978,6 +1053,174 @@ def evaluate_predictions(
         "pearson_p": pearson_p,
         "spearman_r": spearman_r,
         "spearman_p": spearman_p,
+    }
+
+
+# ============================================================================
+# Ranking-Based Evaluation
+# ============================================================================
+
+
+def top_k_enrichment(
+    y_true: np.ndarray,
+    y_pred: np.ndarray,
+    k_fraction: float = 0.25,
+) -> Dict[str, float]:
+    """
+    Compute top-k enrichment: fraction of true top-k variants in predicted top-k.
+
+    Measures whether a model correctly identifies the best variants,
+    even if absolute predictions are poorly calibrated. This is the
+    key metric for Bayesian optimisation candidate selection.
+
+    Parameters
+    ----------
+    y_true : np.ndarray
+        Ground truth values, shape (n_samples,).
+    y_pred : np.ndarray
+        Predicted values, shape (n_samples,).
+    k_fraction : float, optional
+        Fraction of samples to consider as "top". Default: 0.25 (top quartile).
+
+    Returns
+    -------
+    Dict[str, float]
+        Keys: "recall", "enrichment_factor", "k", "random_baseline".
+
+    Notes
+    -----
+    - ``enrichment_factor = recall / k_fraction``
+    - enrichment_factor = 1.0 means no better than random selection
+    - enrichment_factor > 1.0 means model enriches for top variants
+    - enrichment_factor = 1/k_fraction is the maximum (perfect ranking of top-k)
+
+    Examples
+    --------
+    >>> y_true = np.array([0.1, 0.5, 0.9, 1.2, 1.5])
+    >>> y_pred = np.array([0.2, 0.4, 1.0, 0.8, 1.3])
+    >>> result = top_k_enrichment(y_true, y_pred, k_fraction=0.4)
+    >>> result['recall']  # 2 of 2 true top-40% found in predicted top-40%
+    1.0
+    """
+    n = len(y_true)
+    k = max(1, int(n * k_fraction))
+
+    true_top_k = set(np.argsort(y_true)[-k:])
+    pred_top_k = set(np.argsort(y_pred)[-k:])
+
+    overlap = len(true_top_k & pred_top_k)
+    recall = overlap / k
+    enrichment_factor = recall / k_fraction
+
+    return {
+        "recall": recall,
+        "enrichment_factor": enrichment_factor,
+        "k": k,
+        "random_baseline": k_fraction,
+    }
+
+
+def ndcg_score(
+    y_true: np.ndarray,
+    y_pred: np.ndarray,
+) -> float:
+    """
+    Compute Normalized Discounted Cumulative Gain (NDCG).
+
+    Measures ranking quality with emphasis on top positions.
+    Higher-ranked items receive more weight via logarithmic discounting.
+
+    Parameters
+    ----------
+    y_true : np.ndarray
+        Ground truth values (used as relevance scores).
+    y_pred : np.ndarray
+        Predicted values (used for ranking).
+
+    Returns
+    -------
+    float
+        NDCG score in [0, 1]. 1.0 = perfect ranking.
+
+    Notes
+    -----
+    True values are shifted to be non-negative before computing NDCG.
+    Uses the formula: DCG = sum(relevance_i / log2(i + 2)) for i in 0..n-1.
+    """
+    pred_order = np.argsort(y_pred)[::-1]
+
+    # Shift to non-negative relevance
+    relevance = y_true - y_true.min()
+
+    positions = np.log2(np.arange(2, len(y_true) + 2))
+    dcg = np.sum(relevance[pred_order] / positions)
+
+    ideal_order = np.argsort(relevance)[::-1]
+    idcg = np.sum(relevance[ideal_order] / positions)
+
+    if idcg == 0:
+        return 0.0
+
+    return float(dcg / idcg)
+
+
+def evaluate_ranking(
+    y_true: np.ndarray,
+    y_pred: np.ndarray,
+    k_fractions: Optional[List[float]] = None,
+) -> Dict:
+    """
+    Comprehensive ranking evaluation for model selection tasks.
+
+    Computes rank correlations, top-k enrichment at multiple thresholds,
+    and NDCG. Designed for evaluating models used in Bayesian optimisation
+    where ranking quality matters more than prediction accuracy.
+
+    Parameters
+    ----------
+    y_true : np.ndarray
+        Ground truth values, shape (n_samples,).
+    y_pred : np.ndarray
+        Predicted values, shape (n_samples,).
+    k_fractions : Optional[List[float]], optional
+        Fractions for top-k enrichment. Default: [0.10, 0.25, 0.33].
+
+    Returns
+    -------
+    Dict
+        Keys:
+        - "spearman_r", "spearman_p": Spearman rank correlation
+        - "kendall_tau", "kendall_p": Kendall's tau rank correlation
+        - "ndcg": Normalized Discounted Cumulative Gain
+        - "enrichment": dict mapping k_fraction to enrichment results
+
+    Examples
+    --------
+    >>> y_true = np.arange(20, dtype=float)
+    >>> y_pred = y_true + np.random.randn(20) * 0.5  # noisy but correlated
+    >>> result = evaluate_ranking(y_true, y_pred)
+    >>> result['spearman_r'] > 0.8  # strong rank correlation expected
+    True
+    """
+    if k_fractions is None:
+        k_fractions = [0.10, 0.25, 0.33]
+
+    spearman_r, spearman_p = spearmanr(y_true, y_pred)
+    kendall_result = kendalltau(y_true, y_pred)
+
+    enrichment = {}
+    for frac in k_fractions:
+        enrichment[frac] = top_k_enrichment(y_true, y_pred, k_fraction=frac)
+
+    ndcg = ndcg_score(y_true, y_pred)
+
+    return {
+        "spearman_r": spearman_r,
+        "spearman_p": spearman_p,
+        "kendall_tau": kendall_result.statistic,
+        "kendall_p": kendall_result.pvalue,
+        "ndcg": ndcg,
+        "enrichment": enrichment,
     }
 
 
@@ -1194,6 +1437,177 @@ def compute_additive_baseline(
         valid_sample_ids.append(sample_id)
     
     return np.array(additive_preds), valid_sample_ids
+
+
+# ============================================================================
+# Structural Distance Utilities
+# ============================================================================
+
+def get_ca_coordinates(
+    structure, residue_num: int, chain_id: str = "A"
+) -> Optional[np.ndarray]:
+    """
+    Get C-alpha coordinates for a specified residue.
+
+    Parameters
+    ----------
+    structure : Bio.PDB.Structure.Structure
+        BioPython structure object from PDBParser.
+    residue_num : int
+        Residue number (1-indexed, as in PDB).
+    chain_id : str, optional
+        Chain identifier (default "A").
+
+    Returns
+    -------
+    Optional[np.ndarray]
+        xyz coordinates [x, y, z] as numpy array, or None if CA atom not found.
+    """
+    try:
+        model = structure[0]  # First model
+        chain = model[chain_id]
+        residue = chain[residue_num]
+        ca_atom = residue["CA"]
+        return ca_atom.get_coord()
+    except (KeyError, Exception):
+        return None
+
+
+def get_ca_distance(
+    structure, res1: int, res2: int, chain_id: str = "A"
+) -> Optional[float]:
+    """
+    Compute Euclidean distance between C-alpha atoms of two residues.
+
+    Parameters
+    ----------
+    structure : Bio.PDB.Structure.Structure
+        BioPython structure object.
+    res1 : int
+        First residue number (1-indexed).
+    res2 : int
+        Second residue number (1-indexed).
+    chain_id : str, optional
+        Chain identifier (default "A").
+
+    Returns
+    -------
+    Optional[float]
+        Distance in Angstroms, or None if either CA atom not found.
+    """
+    coord1 = get_ca_coordinates(structure, res1, chain_id)
+    coord2 = get_ca_coordinates(structure, res2, chain_id)
+
+    if coord1 is None or coord2 is None:
+        return None
+
+    return float(np.linalg.norm(coord1 - coord2))
+
+
+def compute_triple_distances(
+    structure, positions: List[int], chain_id: str = "A"
+) -> dict:
+    """
+    Compute all pairwise C-alpha distances for a triple mutant.
+
+    For 3 mutated positions, computes all 3 pairwise distances plus
+    summary statistics (mean, min, max) and triangle area.
+
+    Parameters
+    ----------
+    structure : Bio.PDB.Structure.Structure
+        BioPython structure object.
+    positions : List[int]
+        List of 3 residue positions (1-indexed).
+    chain_id : str, optional
+        Chain identifier (default "A").
+
+    Returns
+    -------
+    dict
+        Dictionary with keys:
+        - 'pairs': dict mapping (pos1, pos2) tuples to distances
+        - 'mean': mean of 3 pairwise distances
+        - 'min': minimum pairwise distance
+        - 'max': maximum pairwise distance
+        - 'area': triangle area (Heron's formula), 0 if any distance missing
+
+    Raises
+    ------
+    ValueError
+        If positions list does not contain exactly 3 elements.
+    """
+    if len(positions) != 3:
+        raise ValueError(f"Expected 3 positions, got {len(positions)}")
+
+    # Sort positions for consistent ordering
+    pos = sorted(positions)
+
+    # Compute all 3 pairwise distances
+    d12 = get_ca_distance(structure, pos[0], pos[1], chain_id)
+    d13 = get_ca_distance(structure, pos[0], pos[2], chain_id)
+    d23 = get_ca_distance(structure, pos[1], pos[2], chain_id)
+
+    pairs = {
+        (pos[0], pos[1]): d12,
+        (pos[0], pos[2]): d13,
+        (pos[1], pos[2]): d23,
+    }
+
+    # Summary statistics
+    distances = [d for d in [d12, d13, d23] if d is not None]
+
+    if len(distances) == 3:
+        mean_dist = float(np.mean(distances))
+        min_dist = float(np.min(distances))
+        max_dist = float(np.max(distances))
+
+        # Triangle area using Heron's formula: A = sqrt(s(s-a)(s-b)(s-c))
+        # where s = (a+b+c)/2 is the semi-perimeter
+        s = sum(distances) / 2
+        area = np.sqrt(s * (s - d12) * (s - d13) * (s - d23))
+    else:
+        mean_dist = None
+        min_dist = None
+        max_dist = None
+        area = 0.0
+
+    return {
+        "pairs": pairs,
+        "mean": mean_dist,
+        "min": min_dist,
+        "max": max_dist,
+        "area": float(area),
+    }
+
+
+def parse_positions_from_sample_id(sample_id: str) -> List[int]:
+    """
+    Extract residue positions from a multi-mutant sample ID.
+
+    Uses existing parse_multimutant() and parse_mutation() utilities.
+
+    Parameters
+    ----------
+    sample_id : str
+        Multi-mutant sample ID, e.g., "A2L_K6G_H39Q".
+
+    Returns
+    -------
+    List[int]
+        List of residue positions (1-indexed), e.g., [2, 6, 39].
+
+    Examples
+    --------
+    >>> parse_positions_from_sample_id("A2L_K6G_H39Q")
+    [2, 6, 39]
+    """
+    mutations = parse_multimutant(sample_id)
+    positions = []
+    for mut in mutations:
+        _, pos, _ = parse_mutation(mut)
+        positions.append(pos)
+    return positions
 
 
 # ============================================================================
