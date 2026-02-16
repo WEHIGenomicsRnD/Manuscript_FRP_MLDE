@@ -28,7 +28,7 @@ from sklearn.model_selection import KFold, LeaveOneOut
 from sklearn.linear_model import Ridge, Lasso
 from sklearn.ensemble import RandomForestRegressor
 from sklearn.metrics import r2_score, mean_squared_error
-from scipy.stats import pearsonr, spearmanr
+from scipy.stats import pearsonr, spearmanr, kendalltau
 import torch
 from botorch.models import SingleTaskGP
 from botorch.fit import fit_gpytorch_mll
@@ -1053,6 +1053,174 @@ def evaluate_predictions(
         "pearson_p": pearson_p,
         "spearman_r": spearman_r,
         "spearman_p": spearman_p,
+    }
+
+
+# ============================================================================
+# Ranking-Based Evaluation
+# ============================================================================
+
+
+def top_k_enrichment(
+    y_true: np.ndarray,
+    y_pred: np.ndarray,
+    k_fraction: float = 0.25,
+) -> Dict[str, float]:
+    """
+    Compute top-k enrichment: fraction of true top-k variants in predicted top-k.
+
+    Measures whether a model correctly identifies the best variants,
+    even if absolute predictions are poorly calibrated. This is the
+    key metric for Bayesian optimisation candidate selection.
+
+    Parameters
+    ----------
+    y_true : np.ndarray
+        Ground truth values, shape (n_samples,).
+    y_pred : np.ndarray
+        Predicted values, shape (n_samples,).
+    k_fraction : float, optional
+        Fraction of samples to consider as "top". Default: 0.25 (top quartile).
+
+    Returns
+    -------
+    Dict[str, float]
+        Keys: "recall", "enrichment_factor", "k", "random_baseline".
+
+    Notes
+    -----
+    - ``enrichment_factor = recall / k_fraction``
+    - enrichment_factor = 1.0 means no better than random selection
+    - enrichment_factor > 1.0 means model enriches for top variants
+    - enrichment_factor = 1/k_fraction is the maximum (perfect ranking of top-k)
+
+    Examples
+    --------
+    >>> y_true = np.array([0.1, 0.5, 0.9, 1.2, 1.5])
+    >>> y_pred = np.array([0.2, 0.4, 1.0, 0.8, 1.3])
+    >>> result = top_k_enrichment(y_true, y_pred, k_fraction=0.4)
+    >>> result['recall']  # 2 of 2 true top-40% found in predicted top-40%
+    1.0
+    """
+    n = len(y_true)
+    k = max(1, int(n * k_fraction))
+
+    true_top_k = set(np.argsort(y_true)[-k:])
+    pred_top_k = set(np.argsort(y_pred)[-k:])
+
+    overlap = len(true_top_k & pred_top_k)
+    recall = overlap / k
+    enrichment_factor = recall / k_fraction
+
+    return {
+        "recall": recall,
+        "enrichment_factor": enrichment_factor,
+        "k": k,
+        "random_baseline": k_fraction,
+    }
+
+
+def ndcg_score(
+    y_true: np.ndarray,
+    y_pred: np.ndarray,
+) -> float:
+    """
+    Compute Normalized Discounted Cumulative Gain (NDCG).
+
+    Measures ranking quality with emphasis on top positions.
+    Higher-ranked items receive more weight via logarithmic discounting.
+
+    Parameters
+    ----------
+    y_true : np.ndarray
+        Ground truth values (used as relevance scores).
+    y_pred : np.ndarray
+        Predicted values (used for ranking).
+
+    Returns
+    -------
+    float
+        NDCG score in [0, 1]. 1.0 = perfect ranking.
+
+    Notes
+    -----
+    True values are shifted to be non-negative before computing NDCG.
+    Uses the formula: DCG = sum(relevance_i / log2(i + 2)) for i in 0..n-1.
+    """
+    pred_order = np.argsort(y_pred)[::-1]
+
+    # Shift to non-negative relevance
+    relevance = y_true - y_true.min()
+
+    positions = np.log2(np.arange(2, len(y_true) + 2))
+    dcg = np.sum(relevance[pred_order] / positions)
+
+    ideal_order = np.argsort(relevance)[::-1]
+    idcg = np.sum(relevance[ideal_order] / positions)
+
+    if idcg == 0:
+        return 0.0
+
+    return float(dcg / idcg)
+
+
+def evaluate_ranking(
+    y_true: np.ndarray,
+    y_pred: np.ndarray,
+    k_fractions: Optional[List[float]] = None,
+) -> Dict:
+    """
+    Comprehensive ranking evaluation for model selection tasks.
+
+    Computes rank correlations, top-k enrichment at multiple thresholds,
+    and NDCG. Designed for evaluating models used in Bayesian optimisation
+    where ranking quality matters more than prediction accuracy.
+
+    Parameters
+    ----------
+    y_true : np.ndarray
+        Ground truth values, shape (n_samples,).
+    y_pred : np.ndarray
+        Predicted values, shape (n_samples,).
+    k_fractions : Optional[List[float]], optional
+        Fractions for top-k enrichment. Default: [0.10, 0.25, 0.33].
+
+    Returns
+    -------
+    Dict
+        Keys:
+        - "spearman_r", "spearman_p": Spearman rank correlation
+        - "kendall_tau", "kendall_p": Kendall's tau rank correlation
+        - "ndcg": Normalized Discounted Cumulative Gain
+        - "enrichment": dict mapping k_fraction to enrichment results
+
+    Examples
+    --------
+    >>> y_true = np.arange(20, dtype=float)
+    >>> y_pred = y_true + np.random.randn(20) * 0.5  # noisy but correlated
+    >>> result = evaluate_ranking(y_true, y_pred)
+    >>> result['spearman_r'] > 0.8  # strong rank correlation expected
+    True
+    """
+    if k_fractions is None:
+        k_fractions = [0.10, 0.25, 0.33]
+
+    spearman_r, spearman_p = spearmanr(y_true, y_pred)
+    kendall_result = kendalltau(y_true, y_pred)
+
+    enrichment = {}
+    for frac in k_fractions:
+        enrichment[frac] = top_k_enrichment(y_true, y_pred, k_fraction=frac)
+
+    ndcg = ndcg_score(y_true, y_pred)
+
+    return {
+        "spearman_r": spearman_r,
+        "spearman_p": spearman_p,
+        "kendall_tau": kendall_result.statistic,
+        "kendall_p": kendall_result.pvalue,
+        "ndcg": ndcg,
+        "enrichment": enrichment,
     }
 
 
