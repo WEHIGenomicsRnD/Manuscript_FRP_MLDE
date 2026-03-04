@@ -25,7 +25,7 @@ import pandas as pd
 from sklearn.preprocessing import StandardScaler
 from sklearn.decomposition import PCA
 from sklearn.model_selection import KFold, LeaveOneOut
-from sklearn.linear_model import Ridge, Lasso
+from sklearn.linear_model import Ridge, Lasso, ElasticNet
 from sklearn.ensemble import RandomForestRegressor
 from sklearn.metrics import r2_score, mean_squared_error
 from scipy.stats import pearsonr, spearmanr, kendalltau
@@ -469,6 +469,18 @@ def train_lasso(X: np.ndarray, y: np.ndarray, alpha: float = 0.01) -> Lasso:
     return model
 
 
+def train_elasticnet(
+    X: np.ndarray,
+    y: np.ndarray,
+    alpha: float = 0.1,
+    l1_ratio: float = 0.5,
+) -> ElasticNet:
+    """Train ElasticNet regression model (L1+L2 mix)."""
+    model = ElasticNet(alpha=alpha, l1_ratio=l1_ratio, max_iter=10000)
+    model.fit(X, y)
+    return model
+
+
 def train_random_forest(
     X: np.ndarray,
     y: np.ndarray,
@@ -620,6 +632,9 @@ def kfold_cv(
         elif model_type == "lasso":
             model = train_lasso(X_train, y_train)
             y_pred = model.predict(X_test)
+        elif model_type == "elasticnet":
+            model = train_elasticnet(X_train, y_train)
+            y_pred = model.predict(X_test)
         elif model_type == "rf":
             model = train_random_forest(X_train, y_train)
             y_pred = model.predict(X_test)
@@ -702,6 +717,9 @@ def loocv(
         elif model_type == "lasso":
             model = train_lasso(X_train, y_train)
             y_pred = model.predict(X_test)
+        elif model_type == "elasticnet":
+            model = train_elasticnet(X_train, y_train)
+            y_pred = model.predict(X_test)
         elif model_type == "rf":
             model = train_random_forest(X_train, y_train)
             y_pred = model.predict(X_test)
@@ -773,7 +791,9 @@ def kfold_cv_with_pca(
     kf = KFold(n_splits=k, shuffle=True, random_state=random_state)
     y_pred_all = np.zeros_like(y, dtype=float)
     y_true_all = np.zeros_like(y, dtype=float)
+    y_std_all = np.zeros_like(y, dtype=float)
     fold_indices = np.zeros_like(y, dtype=int)
+    collect_std = (model_type == 'gp')
 
     for fold_idx, (train_idx, test_idx) in enumerate(kf.split(X_embeddings)):
         X_train_emb = X_embeddings[train_idx]
@@ -793,12 +813,16 @@ def kfold_cv_with_pca(
         # Train model on PCA-transformed training data
         if model_type == 'gp':
             model = train_gp(X_train_pca, y_train)
-            y_pred_fold, _ = predict_gp(model, X_test_pca)
+            y_pred_fold, y_std_fold = predict_gp(model, X_test_pca)
+            y_std_all[test_idx] = y_std_fold
         elif model_type == 'ridge':
             model = train_ridge(X_train_pca, y_train)
             y_pred_fold = model.predict(X_test_pca)
         elif model_type == 'lasso':
             model = train_lasso(X_train_pca, y_train)
+            y_pred_fold = model.predict(X_test_pca)
+        elif model_type == 'elasticnet':
+            model = train_elasticnet(X_train_pca, y_train)
             y_pred_fold = model.predict(X_test_pca)
         elif model_type == 'rf':
             model = train_random_forest(X_train_pca, y_train)
@@ -823,11 +847,14 @@ def kfold_cv_with_pca(
         y_true_all[test_idx] = y_test
         fold_indices[test_idx] = fold_idx
 
-    return {
+    result = {
         'y_true': y_true_all,
         'y_pred': y_pred_all,
-        'fold_indices': fold_indices
+        'fold_indices': fold_indices,
     }
+    if collect_std:
+        result['y_std'] = y_std_all
+    return result
 
 
 def loocv_with_pca(
@@ -883,6 +910,9 @@ def loocv_with_pca(
         elif model_type == 'lasso':
             model = train_lasso(X_train_pca, y_train)
             y_pred_fold = model.predict(X_test_pca)
+        elif model_type == 'elasticnet':
+            model = train_elasticnet(X_train_pca, y_train)
+            y_pred_fold = model.predict(X_test_pca)
         elif model_type == 'rf':
             model = train_random_forest(X_train_pca, y_train)
             y_pred_fold = model.predict(X_test_pca)
@@ -906,6 +936,167 @@ def loocv_with_pca(
     return {
         'y_true': y,
         'y_pred': y_pred_all
+    }
+
+
+# ============================================================================
+# New Functions: Reviewer Additions
+# ============================================================================
+
+def kfold_cv_with_pca_fold_scores(
+    X_embeddings: np.ndarray,
+    y: np.ndarray,
+    k: int = 10,
+    n_components: int = 3,
+    model_type: str = 'gp',
+    random_state: int = 42,
+) -> Dict[str, np.ndarray]:
+    """
+    K-fold CV with PCA, returning per-fold R² for paired statistical tests.
+
+    Identical to kfold_cv_with_pca() but also returns an array of R² scores,
+    one per fold, enabling paired Wilcoxon signed-rank tests across models.
+
+    Parameters
+    ----------
+    X_embeddings : np.ndarray
+        Raw embedding features (n_samples, n_features).
+    y : np.ndarray
+        Target values (n_samples,).
+    k : int, optional
+        Number of folds. Default: 10.
+    n_components : int, optional
+        Number of PCA components. Default: 3.
+    model_type : str, optional
+        Model type. Default: 'gp'.
+    random_state : int, optional
+        Random seed. Default: 42.
+
+    Returns
+    -------
+    Dict[str, np.ndarray]
+        Keys: 'y_true', 'y_pred', 'fold_indices', 'fold_r2' (shape k,),
+        'y_std' (GP only).
+    """
+    result = kfold_cv_with_pca(
+        X_embeddings, y,
+        k=k, n_components=n_components,
+        model_type=model_type, random_state=random_state,
+    )
+    fold_indices = result['fold_indices']
+    y_true = result['y_true']
+    y_pred = result['y_pred']
+
+    fold_r2 = np.array([
+        r2_score(y_true[fold_indices == f], y_pred[fold_indices == f])
+        for f in range(k)
+    ])
+    result['fold_r2'] = fold_r2
+    return result
+
+
+def compare_models_paired(
+    fold_scores_a: np.ndarray,
+    fold_scores_b: np.ndarray,
+    alpha: float = 0.05,
+) -> Dict[str, float]:
+    """
+    Paired Wilcoxon signed-rank test + Cohen's d between two models.
+
+    Parameters
+    ----------
+    fold_scores_a : np.ndarray
+        Per-fold R² values for model A (reference / better model), shape (k,).
+    fold_scores_b : np.ndarray
+        Per-fold R² values for model B (comparison), shape (k,).
+    alpha : float, optional
+        Significance threshold (apply Bonferroni externally). Default: 0.05.
+
+    Returns
+    -------
+    Dict[str, float]
+        Keys: 'statistic', 'p_value', 'cohen_d', 'significant' (bool),
+        'mean_diff' (mean(A) - mean(B)).
+
+    Notes
+    -----
+    Low power with k=10 folds; non-significance ≠ no difference.
+    """
+    from scipy.stats import wilcoxon
+
+    diff = fold_scores_a - fold_scores_b
+    if np.all(diff == 0):
+        statistic, p_value = 0.0, 1.0
+    else:
+        statistic, p_value = wilcoxon(fold_scores_a, fold_scores_b,
+                                       alternative='two-sided',
+                                       zero_method='wilcox')
+
+    d = cohen_d(fold_scores_a, fold_scores_b)
+    return {
+        'statistic': float(statistic),
+        'p_value': float(p_value),
+        'cohen_d': float(d),
+        'significant': bool(p_value < alpha),
+        'mean_diff': float(np.mean(fold_scores_a) - np.mean(fold_scores_b)),
+    }
+
+
+def bootstrap_ci_metrics(
+    y_true: np.ndarray,
+    y_pred: np.ndarray,
+    n_resamples: int = 1000,
+    ci: float = 0.95,
+    random_state: int = 42,
+) -> Dict[str, Dict[str, float]]:
+    """
+    Bootstrap confidence intervals for R², RMSE, and Spearman ρ.
+
+    Parameters
+    ----------
+    y_true : np.ndarray
+        True target values.
+    y_pred : np.ndarray
+        Predicted values.
+    n_resamples : int, optional
+        Number of bootstrap resamples. Default: 1000.
+    ci : float, optional
+        Confidence level (e.g., 0.95 for 95% CI). Default: 0.95.
+    random_state : int, optional
+        Random seed. Default: 42.
+
+    Returns
+    -------
+    Dict[str, Dict[str, float]]
+        Nested dict: metric → {'point', 'lower', 'upper', 'contains_zero'}.
+        Metrics: 'r2', 'rmse', 'spearman'.
+    """
+    rng = np.random.default_rng(random_state)
+    n = len(y_true)
+    alpha = 1.0 - ci
+
+    r2_boot, rmse_boot, spearman_boot = [], [], []
+    for _ in range(n_resamples):
+        idx = rng.integers(0, n, size=n)
+        yt, yp = y_true[idx], y_pred[idx]
+        r2_boot.append(r2_score(yt, yp))
+        rmse_boot.append(np.sqrt(mean_squared_error(yt, yp)))
+        spearman_boot.append(spearmanr(yt, yp).statistic)
+
+    def _ci(arr: List[float], point: float) -> Dict[str, float]:
+        lo = float(np.percentile(arr, 100 * alpha / 2))
+        hi = float(np.percentile(arr, 100 * (1 - alpha / 2)))
+        return {
+            'point': float(point),
+            'lower': lo,
+            'upper': hi,
+            'contains_zero': bool(lo <= 0 <= hi),
+        }
+
+    return {
+        'r2': _ci(r2_boot, r2_score(y_true, y_pred)),
+        'rmse': _ci(rmse_boot, float(np.sqrt(mean_squared_error(y_true, y_pred)))),
+        'spearman': _ci(spearman_boot, spearmanr(y_true, y_pred).statistic),
     }
 
 
