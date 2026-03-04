@@ -326,6 +326,33 @@ def aggregate_replicates(
 # Dimensionality Reduction
 # ============================================================================
 
+
+def _resolve_pca_n_components(
+    requested_n_components: int,
+    max_allowed_components: int,
+    context: str,
+) -> int:
+    """Validate and clip PCA component count to a safe maximum."""
+    if requested_n_components <= 0:
+        raise ValueError(
+            f"{context}: n_components must be positive; "
+            f"got {requested_n_components}."
+        )
+    if max_allowed_components < 1:
+        raise ValueError(
+            f"{context}: no valid PCA components available; "
+            f"max_allowed_components={max_allowed_components}."
+        )
+    if requested_n_components > max_allowed_components:
+        warnings.warn(
+            f"{context}: requested n_components={requested_n_components} "
+            f"exceeds fold-safe maximum={max_allowed_components}; "
+            f"using n_components={max_allowed_components}.",
+            RuntimeWarning,
+        )
+        return max_allowed_components
+    return requested_n_components
+
 def fit_pca(
     embeddings: np.ndarray,
     n_components: int = 3,
@@ -350,8 +377,17 @@ def fit_pca(
     """
     if scaler is None:
         scaler = StandardScaler()
+
+    n_samples, n_features = embeddings.shape
+    max_allowed_components = min(n_samples, n_features)
+    safe_n_components = _resolve_pca_n_components(
+        requested_n_components=n_components,
+        max_allowed_components=max_allowed_components,
+        context="fit_pca",
+    )
+
     embeddings_scaled = scaler.fit_transform(embeddings)
-    pca = PCA(n_components=n_components, random_state=42)
+    pca = PCA(n_components=safe_n_components, random_state=42)
     pca_transformed = pca.fit_transform(embeddings_scaled)
     return pca, scaler, pca_transformed
 
@@ -788,6 +824,15 @@ def kfold_cv_with_pca(
     Dict[str, np.ndarray]
         Dictionary with 'y_true', 'y_pred', 'fold_indices'.
     """
+    n_samples, n_features = X_embeddings.shape
+    min_train_size = n_samples - int(np.ceil(n_samples / k))
+    max_allowed_components = min(min_train_size, n_features)
+    safe_n_components = _resolve_pca_n_components(
+        requested_n_components=n_components,
+        max_allowed_components=max_allowed_components,
+        context=f"kfold_cv_with_pca(k={k}, n_samples={n_samples})",
+    )
+
     kf = KFold(n_splits=k, shuffle=True, random_state=random_state)
     y_pred_all = np.zeros_like(y, dtype=float)
     y_true_all = np.zeros_like(y, dtype=float)
@@ -806,7 +851,7 @@ def kfold_cv_with_pca(
         X_train_scaled = scaler.fit_transform(X_train_emb)
         X_test_scaled = scaler.transform(X_test_emb)
 
-        pca = PCA(n_components=n_components, random_state=random_state)
+        pca = PCA(n_components=safe_n_components, random_state=random_state)
         X_train_pca = pca.fit_transform(X_train_scaled)
         X_test_pca = pca.transform(X_test_scaled)
 
@@ -882,6 +927,14 @@ def loocv_with_pca(
     Dict[str, np.ndarray]
         Dictionary with 'y_true', 'y_pred'.
     """
+    n_samples, n_features = X_embeddings.shape
+    max_allowed_components = min(n_samples - 1, n_features)
+    safe_n_components = _resolve_pca_n_components(
+        requested_n_components=n_components,
+        max_allowed_components=max_allowed_components,
+        context=f"loocv_with_pca(n_samples={n_samples})",
+    )
+
     loo = LeaveOneOut()
     y_pred_all = np.zeros_like(y, dtype=float)
 
@@ -896,7 +949,7 @@ def loocv_with_pca(
         X_train_scaled = scaler.fit_transform(X_train_emb)
         X_test_scaled = scaler.transform(X_test_emb)
 
-        pca = PCA(n_components=n_components)
+        pca = PCA(n_components=safe_n_components)
         X_train_pca = pca.fit_transform(X_train_scaled)
         X_test_pca = pca.transform(X_test_scaled)
 
@@ -1138,6 +1191,8 @@ def plot_learning_curves(
         train_sizes = np.linspace(0.3, 1.0, 8)
 
     n_samples = len(y)
+    n_features = X_embeddings.shape[1]
+    min_fold_train_size = n_samples - int(np.ceil(n_samples / cv))
     kf = KFold(n_splits=cv, shuffle=True, random_state=random_state)
 
     train_sizes_abs = []
@@ -1147,7 +1202,19 @@ def plot_learning_curves(
     val_scores_std = []
 
     for train_size in train_sizes:
-        n_train = int(n_samples * train_size) if train_size <= 1 else int(train_size)
+        n_train_requested = (
+            int(n_samples * train_size) if train_size <= 1 else int(train_size)
+        )
+        n_train = min(n_train_requested, min_fold_train_size)
+        safe_n_components = _resolve_pca_n_components(
+            requested_n_components=n_components,
+            max_allowed_components=min(n_train, n_features),
+            context=(
+                f"plot_learning_curves(cv={cv}, train_size={train_size}, "
+                f"n_samples={n_samples})"
+            ),
+        )
+
         train_scores_fold = []
         val_scores_fold = []
 
@@ -1165,7 +1232,7 @@ def plot_learning_curves(
             X_train_scaled = scaler.fit_transform(X_train_emb)
             X_test_scaled = scaler.transform(X_test_emb)
 
-            pca = PCA(n_components=n_components, random_state=random_state)
+            pca = PCA(n_components=safe_n_components, random_state=random_state)
             X_train_pca = pca.fit_transform(X_train_scaled)
             X_test_pca = pca.transform(X_test_scaled)
 
