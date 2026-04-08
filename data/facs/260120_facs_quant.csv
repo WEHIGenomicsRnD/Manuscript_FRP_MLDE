@@ -1,0 +1,16 @@
+﻿Sample:,Variant,farRed_GeoMean,GFP_GeoMean,farRed_norm_GFP,farRed_RobustCV,Transfected_percent,Viability_percent
+wtHEKs_sample_001_001.fcs,Parental,2459,2140,1.15,114,18.5,95.8
+wtHEKs_sample_002_002.fcs,Parental,4471,1694,2.8,137,18.2,94.8
+wtHEKs_sample_003_003.fcs,Parental,4508,1812,2.62,148,20.1,95.6
+wtHEKs_sample_004_004.fcs,K6G_L50F_A143T,4264,19676,0.31,127,67,96.3
+wtHEKs_sample_005_005.fcs,K6G_L50F_A143T,4627,21730,0.3,120,80.4,95.1
+wtHEKs_sample_006_006.fcs,K6G_L50F_A143T,4651,21308,0.31,129,75.9,95.9
+wtHEKs_sample_007_007.fcs,K6G_V68Y_T80V,1661,5493,0.37,151,19.8,95.4
+wtHEKs_sample_008_008.fcs,K6G_V68Y_T80V,1713,5602,0.37,148,25.8,94.7
+wtHEKs_sample_009_009.fcs,K6G_V68Y_T80V,1644,5459,0.37,145,25.1,95.2
+wtHEKs_sample_010_010.fcs,I130C_V138I_Q145K,1842,4850,0.4,111,18.4,98.3
+wtHEKs_sample_011_011.fcs,I130C_V138I_Q145K,1824,5064,0.39,120,20.5,98.3
+wtHEKs_sample_012_012.fcs,I130C_V138I_Q145K,1848,4925,0.4,113,19.4,98.5
+wtHEKs_sample_013_013.fcs,Non transfected,n/a,n/a,n/a,n/a,0.01,99.3
+wtHEKs_sample_014_014.fcs,Non transfected,n/a,n/a,n/a,n/a,0,99.5
+wtHEKs_sample_015_015.fcs,Non transfected,n/a,n/a,n/a,n/a,0,99.4
