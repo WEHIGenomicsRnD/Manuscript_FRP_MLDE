@@ -117,16 +117,6 @@ def _validate_p_values(p_values: list[float]) -> np.ndarray:
     return values
 
 
-def _anderson_critical_value(result: stats.AndersonResult) -> float:
-    """Return the Anderson-Darling critical value for the 5 percent level."""
-    significance = np.asarray(result.significance_level, dtype=float)
-    critical_values = np.asarray(result.critical_values, dtype=float)
-    indices = np.where(np.isclose(significance, 5.0))[0]
-    if len(indices) != 1:
-        raise RuntimeError("Anderson-Darling result missing 5 percent level")
-    return float(critical_values[indices[0]])
-
-
 def apply_bonferroni_correction(
     p_values: list[float], alpha: float = 0.05
 ) -> BonferroniCorrectionResult:
@@ -207,12 +197,11 @@ def test_normality(
         }
 
     if test == "anderson":
-        result = stats.anderson(values, dist="norm")
-        critical_5pct = _anderson_critical_value(result)
+        result = stats.anderson(values, dist="norm", method="interpolate")
         return {
             "statistic": float(result.statistic),
-            "p_value": None,
-            "is_normal": bool(result.statistic < critical_5pct),
+            "p_value": float(result.pvalue),
+            "is_normal": bool(result.pvalue > 0.05),
         }
 
     raise ValueError("Unknown test: use 'shapiro' or 'anderson'.")

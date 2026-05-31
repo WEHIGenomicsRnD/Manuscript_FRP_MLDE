@@ -18,7 +18,7 @@ from scripts.utils.statistical_utils import (
     calculate_prediction_interval,
     correlation_with_diagnostics,
     detect_outliers_zscore,
-    test_normality,
+    test_normality as check_normality,
 )
 
 
@@ -107,7 +107,7 @@ class TestNormalityTest:
         """Test Shapiro-Wilk with normal data."""
         np.random.seed(42)
         data = np.random.randn(100)
-        result = test_normality(data, test="shapiro")
+        result = check_normality(data, test="shapiro")
 
         assert "statistic" in result
         assert "p_value" in result
@@ -119,7 +119,7 @@ class TestNormalityTest:
         """Test Shapiro-Wilk with non-normal data (uniform)."""
         np.random.seed(42)
         data = np.random.uniform(0, 1, 100)
-        result = test_normality(data, test="shapiro")
+        result = check_normality(data, test="shapiro")
 
         # Uniform data should fail normality test
         assert result["p_value"] < 0.05
@@ -128,29 +128,29 @@ class TestNormalityTest:
         """Test Anderson-Darling with normal data."""
         np.random.seed(42)
         data = np.random.randn(100)
-        result = test_normality(data, test="anderson")
+        result = check_normality(data, test="anderson")
 
         assert "statistic" in result
-        assert result["p_value"] is None  # AD doesn't return p-value
+        assert result["p_value"] is not None
         assert "is_normal" in result
 
     def test_too_few_values_raises(self):
         """Test that too-few values raise a clear error."""
         data = np.array([1.0, 2.0])
         with pytest.raises(ValueError, match="at least 3 observations"):
-            test_normality(data, test="shapiro")
+            check_normality(data, test="shapiro")
 
     def test_invalid_test_raises(self):
         """Test that invalid test name raises error."""
         data = np.random.randn(50)
         with pytest.raises(ValueError, match="Unknown test"):
-            test_normality(data, test="invalid")
+            check_normality(data, test="invalid")
 
     def test_nan_raises(self):
         """Test that NaN values raise error."""
         data = np.array([1, 2, np.nan, 4])
         with pytest.raises(ValueError, match="NaN or infinite"):
-            test_normality(data, test="shapiro")
+            check_normality(data, test="shapiro")
 
 
 class TestOutlierDetection:
