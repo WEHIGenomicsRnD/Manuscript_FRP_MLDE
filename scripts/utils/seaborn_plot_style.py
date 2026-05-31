@@ -1,16 +1,11 @@
-import matplotlib.pyplot as plt
-import seaborn as sns
+from pathlib import Path
+import sys
 
 
-def set_global_plot_style():
-    """Set global plot style for all notebooks."""
-    sns.set_theme(style="whitegrid", context="notebook", font_scale=1.2)
-    plt.rcParams["figure.dpi"] = 300  # Set higher resolution for plots
-    plt.rcParams["axes.labelsize"] = 16
-    plt.rcParams["axes.labelweight"] = "bold"
-    plt.rcParams["xtick.labelsize"] = 14
-    plt.rcParams["ytick.labelsize"] = 14
-    plt.rcParams["axes.grid"] = True
-    plt.rcParams["axes.grid.axis"] = "y"
-    plt.rcParams["grid.linestyle"] = "--"
-    plt.rcParams["grid.alpha"] = 0.5
+_SRC_ROOT = Path(__file__).resolve().parents[2] / "src"
+if _SRC_ROOT.exists() and str(_SRC_ROOT) not in sys.path:
+    sys.path.insert(0, str(_SRC_ROOT))
+
+from frp_mlde.visualization.style import set_global_plot_style
+
+__all__ = ["set_global_plot_style"]
