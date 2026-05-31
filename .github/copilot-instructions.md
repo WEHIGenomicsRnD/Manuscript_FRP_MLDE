@@ -126,6 +126,22 @@ eval "$(micromamba shell hook --shell=bash)"
 micromamba activate .micromamba/envs/mlde_gpu
 ```
 
+**Mandatory rule for AI agents**:
+- Before any terminal-based Python execution in this repository, always run `source scripts/activate_env.sh` in the same shell command sequence.
+- This applies to `pytest`, `python`, `python -m ...`, and standalone Python scripts.
+- Immediately verify the interpreter with `which python` before running the Python command.
+- Only proceed if the resolved interpreter is inside `.micromamba/envs/mlde_gpu`.
+- Do not assume terminal environment state persists correctly across commands; restate activation for every test run.
+- Prefer one-off command chains such as:
+
+```bash
+source scripts/activate_env.sh && which python && pytest tests/test_statistical_utils.py
+```
+
+```bash
+source scripts/activate_env.sh && which python && python script.py
+```
+
 **For AI agents executing code**:
 - **Prefer Python MCP tools** (`mcp_pylance_mcp_s_pylanceRunCodeSnippet`) - automatically use workspace Python
 - **For terminal commands**: Activate environment first, or use `micromamba run -n mlde_gpu python script.py` for one-off commands
