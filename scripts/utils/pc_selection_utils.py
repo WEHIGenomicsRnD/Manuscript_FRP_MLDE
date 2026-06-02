@@ -12,6 +12,8 @@ principal components for fitness prediction models.
 """
 
 from typing import Tuple, Optional, Dict, List
+from pathlib import Path
+import sys
 import re
 import numpy as np
 import torch
@@ -25,6 +27,13 @@ from botorch.fit import fit_gpytorch_mll
 from gpytorch.mlls import ExactMarginalLogLikelihood
 from gpytorch.kernels import RBFKernel
 from gpytorch.means import ConstantMean
+
+
+_SRC_ROOT = Path(__file__).resolve().parents[2] / "src"
+if _SRC_ROOT.exists() and str(_SRC_ROOT) not in sys.path:
+    sys.path.insert(0, str(_SRC_ROOT))
+
+from frp_mlde.mutations.parsing import parse_mutation_string
 
 
 def fit_pca_transform(
@@ -322,41 +331,6 @@ def bootstrap_cv_metrics(
         'cv_r2': np.array(cv_r2_scores),
         'cv_rmse': np.array(cv_rmse_scores),
     }
-
-
-def parse_mutation_string(mutation_id: str) -> int:
-    """
-    Extract position index from mutation string notation.
-
-    Parses mutation strings in standard format: <WildType><Position><Mutant>
-    (1-indexed position) and returns the 1-indexed position as an integer.
-
-    Parameters
-    ----------
-    mutation_id : str
-        Mutation identifier (e.g., "A23F", "G45D").
-
-    Returns
-    -------
-    int
-        1-indexed position of the mutation (23 from "A23F", 45 from "G45D").
-
-    Raises
-    ------
-    ValueError
-        If the mutation string cannot be parsed.
-
-    Examples
-    --------
-    >>> parse_mutation_string("A23F")
-    23
-    >>> parse_mutation_string("G45D")
-    45
-    """
-    match = re.search(r'(\d+)', mutation_id)
-    if not match:
-        raise ValueError(f"Cannot parse position from mutation string: {mutation_id}")
-    return int(match.group(1))
 
 
 def compute_diversity_metrics(selected_ids: List[str]) -> Dict[str, float]:

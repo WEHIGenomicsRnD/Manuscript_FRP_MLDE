@@ -31,19 +31,74 @@ The workflow enables efficient exploration of protein sequence space through act
 
 3. **Activate the environment**:
    ```bash
+   source scripts/activate_env.sh
+   # or directly:
    micromamba activate .micromamba/envs/mlde_gpu
    ```
 
-4. **Install as Jupyter kernel** (for notebook execution):
+4. **Install the `frp_mlde` package** (required for notebooks and scripts):
+   ```bash
+   pip install -e .
+   ```
+   This installs the reusable `src/frp_mlde` package in editable mode so changes
+   to source files are reflected immediately without reinstalling. You must be in
+   the activated environment before running this command — `which pip` should show
+   `.micromamba/envs/mlde_gpu/bin/pip`.
+
+5. **Install as Jupyter kernel** (for notebook execution):
    ```bash
    python -m ipykernel install --user --name=mlde_gpu --display-name="mlde_gpu"
    ```
 
-Note if Copilot gets stuck on "Retrieving Notebook summary" try:
-```bash
-pip install --upgrade ipython jupyter ipykernel notebook jupyterlab
+> **Note:** If Copilot gets stuck on "Retrieving Notebook summary" try:
+> ```bash
+> pip install --upgrade ipython jupyter ipykernel notebook jupyterlab
+> ```
+> Then reload the developer window.
+
+## Reusable Package: `frp_mlde`
+
+The `src/frp_mlde/` directory is a pip-installable package that consolidates
+shared logic used across notebooks and scripts. Notebooks import from
+`scripts/utils/` compatibility wrappers, which delegate to this package.
+
 ```
-The reload the developer window.
+src/frp_mlde/
+├── data/
+│   └── paths.py          # get_data_root() — resolves the repo data/ directory
+├── mutations/
+│   └── parsing.py        # parse_mutation(), classify_mutant_type(),
+│                         # validate_sequence(), parse_multimutant(),
+│                         # parse_mutation_string()
+├── statistics/
+│   └── analysis.py       # apply_bonferroni_correction(), apply_benjamini_hochberg(),
+│                         # test_normality(), detect_outliers_zscore(),
+│                         # calculate_correlation_metrics(),
+│                         # correlation_with_diagnostics(),
+│                         # calculate_prediction_interval()
+├── visualization/
+│   └── style.py          # set_global_plot_style() — global seaborn/matplotlib theme
+├── bayesian_opt/         # Gaussian process and acquisition function helpers (planned)
+├── ml/                   # Model evaluation and ML helpers (planned)
+├── protein_lm/           # Protein language model embedding helpers (planned)
+└── sequences/            # Sequence biology and FASTA helpers (planned)
+```
+
+Submodules marked *planned* have their package structure in place but no
+implementations yet — they are stubs reserved for future migration from
+`scripts/`.
+
+### Compatibility wrappers
+
+`scripts/utils/` re-exports everything from `frp_mlde` so existing notebooks
+require no import changes:
+
+| Wrapper | Delegates to |
+|---|---|
+| `scripts/utils/statistical_utils.py` | `frp_mlde.statistics.analysis` |
+| `scripts/utils/seaborn_plot_style.py` | `frp_mlde.visualization.style` |
+| `scripts/utils/interpret_model_utils.py` | `frp_mlde.data.paths`, `frp_mlde.mutations.parsing` |
+| `scripts/utils/pc_selection_utils.py` | `frp_mlde.mutations.parsing` |
 
 ## File Formats & Conventions
 

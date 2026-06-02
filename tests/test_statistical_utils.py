@@ -14,10 +14,11 @@ from scipy import stats
 from scripts.utils.statistical_utils import (
     apply_benjamini_hochberg,
     apply_bonferroni_correction,
+    calculate_correlation_metrics,
     calculate_prediction_interval,
     correlation_with_diagnostics,
     detect_outliers_zscore,
-    test_normality,
+    test_normality as check_normality,
 )
 
 
@@ -47,6 +48,16 @@ class TestBonferroniCorrection:
         """Test that empty p-values list raises error."""
         with pytest.raises(ValueError, match="cannot be empty"):
             apply_bonferroni_correction([], alpha=0.05)
+
+    def test_bonferroni_invalid_alpha_raises(self):
+        """Test that invalid alpha raises a helpful error."""
+        with pytest.raises(ValueError, match="alpha"):
+            apply_bonferroni_correction([0.01, 0.02], alpha=1.0)
+
+    def test_bonferroni_invalid_p_value_raises(self):
+        """Test that out-of-range p-values raise error."""
+        with pytest.raises(ValueError, match="between 0 and 1"):
+            apply_bonferroni_correction([0.01, 1.2], alpha=0.05)
 
 
 class TestBenjaminiHochberg:
@@ -83,6 +94,11 @@ class TestBenjaminiHochberg:
 
         assert all(p <= 1.0 for p in result["adjusted_p_values"])
 
+    def test_bh_invalid_alpha_raises(self):
+        """Test that invalid FDR alpha raises error."""
+        with pytest.raises(ValueError, match="alpha"):
+            apply_benjamini_hochberg([0.01, 0.02], alpha=0.0)
+
 
 class TestNormalityTest:
     """Tests for normality testing functions."""
@@ -91,7 +107,7 @@ class TestNormalityTest:
         """Test Shapiro-Wilk with normal data."""
         np.random.seed(42)
         data = np.random.randn(100)
-        result = test_normality(data, test="shapiro")
+        result = check_normality(data, test="shapiro")
 
         assert "statistic" in result
         assert "p_value" in result
@@ -103,7 +119,7 @@ class TestNormalityTest:
         """Test Shapiro-Wilk with non-normal data (uniform)."""
         np.random.seed(42)
         data = np.random.uniform(0, 1, 100)
-        result = test_normality(data, test="shapiro")
+        result = check_normality(data, test="shapiro")
 
         # Uniform data should fail normality test
         assert result["p_value"] < 0.05
@@ -112,23 +128,29 @@ class TestNormalityTest:
         """Test Anderson-Darling with normal data."""
         np.random.seed(42)
         data = np.random.randn(100)
-        result = test_normality(data, test="anderson")
+        result = check_normality(data, test="anderson")
 
         assert "statistic" in result
-        assert result["p_value"] is None  # AD doesn't return p-value
+        assert result["p_value"] is not None
         assert "is_normal" in result
+
+    def test_too_few_values_raises(self):
+        """Test that too-few values raise a clear error."""
+        data = np.array([1.0, 2.0])
+        with pytest.raises(ValueError, match="at least 3 observations"):
+            check_normality(data, test="shapiro")
 
     def test_invalid_test_raises(self):
         """Test that invalid test name raises error."""
         data = np.random.randn(50)
         with pytest.raises(ValueError, match="Unknown test"):
-            test_normality(data, test="invalid")
+            check_normality(data, test="invalid")
 
     def test_nan_raises(self):
         """Test that NaN values raise error."""
         data = np.array([1, 2, np.nan, 4])
         with pytest.raises(ValueError, match="NaN or infinite"):
-            test_normality(data, test="shapiro")
+            check_normality(data, test="shapiro")
 
 
 class TestOutlierDetection:
@@ -176,6 +198,12 @@ class TestOutlierDetection:
         data = np.array([1, 2, np.nan, 4])
         with pytest.raises(ValueError, match="NaN or infinite"):
             detect_outliers_zscore(data, threshold=3.0)
+
+    def test_outlier_invalid_threshold_raises(self):
+        """Test that non-positive thresholds are rejected."""
+        data = np.array([1.0, 2.0, 3.0])
+        with pytest.raises(ValueError, match="threshold"):
+            detect_outliers_zscore(data, threshold=0.0)
 
 
 class TestPredictionInterval:
@@ -252,6 +280,56 @@ class TestPredictionInterval:
         with pytest.raises(ValueError, match="same length"):
             calculate_prediction_interval(x, y, x_pred)
 
+    def test_prediction_interval_scalar_prediction_supported(self):
+        """Test that scalar x_pred is accepted and returned as a length-1 array."""
+        x = np.array([1.0, 2.0, 3.0, 4.0])
+        y = np.array([3.0, 5.0, 7.0, 9.0])
+
+        y_lower, y_upper = calculate_prediction_interval(x, y, 2.5)
+
+        assert y_lower.shape == (1,)
+        assert y_upper.shape == (1,)
+
+    def test_prediction_interval_invalid_confidence_raises(self):
+        """Test that invalid confidence levels are rejected."""
+        x = np.array([1.0, 2.0, 3.0])
+        y = np.array([2.0, 4.0, 6.0])
+
+        with pytest.raises(ValueError, match="confidence"):
+            calculate_prediction_interval(x, y, np.array([2.0]), confidence=1.0)
+
+    def test_prediction_interval_zero_variance_x_raises(self):
+        """Test that constant predictor values are rejected."""
+        x = np.array([1.0, 1.0, 1.0, 1.0])
+        y = np.array([2.0, 2.5, 3.0, 3.5])
+
+        with pytest.raises(ValueError, match="distinct values"):
+            calculate_prediction_interval(x, y, np.array([1.0]))
+
+
+class TestCorrelationMetrics:
+    """Tests for the decoupled correlation metrics helper."""
+
+    def test_correlation_metrics_match_scipy(self):
+        """Test that package-owned metrics match SciPy correlations."""
+        np.random.seed(42)
+        y_true = np.random.randn(25)
+        y_pred = y_true + np.random.randn(25) * 0.25
+
+        result = calculate_correlation_metrics(y_true, y_pred)
+        pearson_r, pearson_p = stats.pearsonr(y_true, y_pred)
+        spearman_r, spearman_p = stats.spearmanr(y_true, y_pred)
+
+        assert result["pearson_r"] == pytest.approx(pearson_r)
+        assert result["pearson_p"] == pytest.approx(pearson_p)
+        assert result["spearman_r"] == pytest.approx(spearman_r)
+        assert result["spearman_p"] == pytest.approx(spearman_p)
+
+    def test_correlation_metrics_mismatched_length_raises(self):
+        """Test that mismatched arrays are rejected."""
+        with pytest.raises(ValueError, match="same length"):
+            calculate_correlation_metrics(np.array([1.0, 2.0]), np.array([1.0]))
+
 
 class TestCorrelationWithDiagnostics:
     """Tests for comprehensive correlation diagnostics."""
@@ -304,6 +382,16 @@ class TestCorrelationWithDiagnostics:
         # Should use only 45 valid observations
         assert result["n"] == 45
 
+    def test_correlation_reports_dropped_values(self):
+        """Test that pairwise-dropped observations are reported."""
+        x = np.array([1.0, 2.0, np.nan, 4.0])
+        y = np.array([1.0, 2.0, 3.0, 4.0])
+
+        result = correlation_with_diagnostics(x, y)
+
+        assert result["n"] == 3
+        assert result["n_dropped"] == 1
+
     def test_correlation_insufficient_data_raises(self):
         """Test that insufficient data raises error."""
         x = np.array([1.0, 2.0])
@@ -325,6 +413,16 @@ class TestCorrelationWithDiagnostics:
         assert isinstance(result["normality_x"], bool)
         assert isinstance(result["normality_y"], bool)
 
+    def test_correlation_perfect_correlation(self):
+        """Test that perfect correlation is preserved through diagnostics."""
+        x = np.arange(1.0, 11.0)
+        y = 3 * x
+
+        result = correlation_with_diagnostics(x, y)
+
+        assert result["pearson_r"] == pytest.approx(1.0)
+        assert result["spearman_r"] == pytest.approx(1.0)
+
     def test_correlation_outlier_detection(self):
         """Test that outlier detection is performed."""
         np.random.seed(42)
@@ -336,3 +434,11 @@ class TestCorrelationWithDiagnostics:
         assert "n_outliers_x" in result
         assert "n_outliers_y" in result
         assert result["n_outliers_x"] >= 1  # Should detect the outlier
+
+    def test_correlation_invalid_threshold_raises(self):
+        """Test that invalid outlier thresholds are rejected."""
+        x = np.array([1.0, 2.0, 3.0])
+        y = np.array([1.0, 2.0, 3.0])
+
+        with pytest.raises(ValueError, match="outlier_threshold"):
+            correlation_with_diagnostics(x, y, outlier_threshold=0.0)

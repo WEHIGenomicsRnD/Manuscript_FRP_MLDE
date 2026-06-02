@@ -15,6 +15,7 @@ Environment variable:
 """
 
 import os
+import sys
 import re
 import warnings
 from pathlib import Path
@@ -42,149 +43,17 @@ except ImportError:
     warnings.warn("XGBoost not installed; XGBoost baseline will be skipped.")
 
 
-# ============================================================================
-# Path Utilities
-# ============================================================================
+_SRC_ROOT = Path(__file__).resolve().parents[2] / "src"
+if _SRC_ROOT.exists() and str(_SRC_ROOT) not in sys.path:
+    sys.path.insert(0, str(_SRC_ROOT))
 
-def get_data_root() -> Path:
-    """
-    Get the data/ subfolder root path.
-
-    Priority:
-    1. DATA_ROOT environment variable
-    2. Inferred from script location (assumes scripts/utils/interpret_model_utils.py)
-
-    Returns
-    -------
-    Path
-        Absolute path to data/ subfolder.
-
-    Raises
-    ------
-    FileNotFoundError
-        If data/ subfolder cannot be located.
-    """
-    if "DATA_ROOT" in os.environ:
-        data_root = Path(os.environ["DATA_ROOT"]).resolve()
-    else:
-        # Infer from script location: scripts/utils/ → project_root/data/
-        script_dir = Path(__file__).parent.parent.parent
-        data_root = script_dir / "data"
-
-    if not data_root.exists():
-        raise FileNotFoundError(
-            f"Data root not found at {data_root}. "
-            "Set DATA_ROOT environment variable or ensure data/ subfolder exists."
-        )
-    return data_root
-
-
-# ============================================================================
-# Mutation Utilities
-# ============================================================================
-
-def validate_sequence(seq: str, allow_x: bool = False) -> bool:
-    """
-    Check if sequence contains only standard amino acids.
-
-    Parameters
-    ----------
-    seq : str
-        Protein sequence.
-    allow_x : bool, optional
-        If True, allow 'X' (unknown) residue. Default: False.
-
-    Returns
-    -------
-    bool
-        True if valid, False otherwise.
-    """
-    standard_aa = set("ACDEFGHIKLMNPQRSTVWY")
-    if allow_x:
-        standard_aa.add("X")
-    return set(seq.upper()).issubset(standard_aa)
-
-
-def parse_mutation(mut_str: str) -> Optional[Tuple[str, int, str]]:
-    """
-    Parse mutation notation: WT_AA<position>MUT_AA (e.g., 'A23F').
-
-    Parameters
-    ----------
-    mut_str : str
-        Mutation string.
-
-    Returns
-    -------
-    Optional[Tuple[str, int, str]]
-        (wt_aa, position_1indexed, mut_aa) if valid, else None.
-    """
-    match = re.match(r"^([A-Z])(\d+)([A-Z\*])$", mut_str.strip().upper())
-    if match:
-        wt_aa, pos_str, mut_aa = match.groups()
-        return (wt_aa, int(pos_str), mut_aa)
-    return None
-
-
-def classify_mutant_type(sample_id: str) -> str:
-    """
-    Classify sample as WT, Single mutant, or Multi mutant.
-
-    Parameters
-    ----------
-    sample_id : str
-        Sample identifier (e.g., 'WT', 'A23F', 'A23F_G45D').
-
-    Returns
-    -------
-    str
-        One of: 'WT', 'Single', 'Multi', 'Other'.
-
-    Raises
-    ------
-    ValueError
-        If sample_id contains lowercase letters.
-    """
-    sample_id_stripped = str(sample_id).strip()
-    
-    # Check for lowercase letters
-    if any(c.islower() for c in sample_id_stripped):
-        raise ValueError(
-            f"Sample ID '{sample_id_stripped}' contains lowercase letters. "
-            "All Sample IDs must be uppercase (e.g., 'A23F', not 'a23f')."
-        )
-    
-    sample_id = sample_id_stripped.upper()
-    if sample_id == "WT":
-        return "WT"
-    elif "_" in sample_id:
-        return "Multi"
-    elif parse_mutation(sample_id) is not None:
-        return "Single"
-    else:
-        return "Other"
-
-
-def parse_multimutant(multi_id: str) -> Optional[List[str]]:
-    """
-    Parse multi-mutant notation (e.g., 'A23F_G45D') into component mutations.
-
-    Parameters
-    ----------
-    multi_id : str
-        Multi-mutant identifier.
-
-    Returns
-    -------
-    Optional[List[str]]
-        List of single-mutation strings if valid, else None.
-    """
-    if "_" not in str(multi_id):
-        return None
-    muts = str(multi_id).strip().upper().split("_")
-    if all(parse_mutation(m) is not None for m in muts):
-        return muts
-    return None
+from frp_mlde.data.paths import get_data_root
+from frp_mlde.mutations.parsing import (
+    classify_mutant_type,
+    parse_multimutant,
+    parse_mutation,
+    validate_sequence,
+)
 
 
 # ============================================================================
