@@ -65,8 +65,7 @@ def load_alpha_trajectories(datasets: list[str] | None = None) -> pd.DataFrame:
                         "alpha": float(a),
                     }
                 )
-    columns = ["dataset", "condition", "seed", "iteration", "alpha"]
-    return pd.DataFrame(rows, columns=columns)
+    return pd.DataFrame(rows, columns=["dataset", "condition", "seed", "iteration", "alpha"])
 
 
 def load_scores(datasets: list[str] | None = None) -> pd.DataFrame:
@@ -90,9 +89,8 @@ def oracle_minmax(conv_df: pd.DataFrame) -> tuple[dict[str, float], dict[str, fl
     """Return per-dataset (min, max) of empirical ``best_so_far`` for normalisation."""
     if conv_df.empty:
         return {}, {}
-    min_map = conv_df.groupby("dataset")["best_so_far"].min().to_dict()
-    max_map = conv_df.groupby("dataset")["best_so_far"].max().to_dict()
-    return min_map, max_map
+    agg = conv_df.groupby("dataset")["best_so_far"].agg(["min", "max"])
+    return agg["min"].to_dict(), agg["max"].to_dict()
 
 
 def _normalise(value: float, lo: float, hi: float) -> float:

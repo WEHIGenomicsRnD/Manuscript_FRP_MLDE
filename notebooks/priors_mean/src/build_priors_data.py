@@ -25,6 +25,7 @@ Run once during setup::
 
 from __future__ import annotations
 
+import os
 import shutil
 from pathlib import Path
 
@@ -34,8 +35,12 @@ import pandas as pd
 # Configuration
 # --------------------------------------------------------------------------- #
 
+# Source repo location; override with the PRIORS_SOURCE_REPO env var if it differs.
 SOURCE_REPO = Path(
-    "/home/users/allstaff/brown.d/vast_project_Protein/Repos/mlde_prot"
+    os.environ.get(
+        "PRIORS_SOURCE_REPO",
+        "/home/users/allstaff/brown.d/vast_project_Protein/Repos/mlde_prot",
+    )
 )
 
 # Destination repo root = three levels up from this file

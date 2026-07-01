@@ -16,10 +16,10 @@ from scipy import stats
 from priors_config import (
     CONDITION_COLORS,
     CONDITION_LABELS,
-    CONDITION_ORDER,
     SCORE_LABELS,
     active_conditions,
 )
+from priors_data import _normalise
 
 # --------------------------------------------------------------------------- #
 # Shared helpers
@@ -39,10 +39,10 @@ def _seed_mean_std(
     sub: pd.DataFrame, iters: list, value_col: str
 ) -> tuple[np.ndarray, np.ndarray]:
     """Mean and std across seeds of ``value_col`` at each iteration in ``iters``."""
-    seed_curves = {
-        seed: dict(zip(g.sort_values("iteration")["iteration"], g.sort_values("iteration")[value_col]))
-        for seed, g in sub.groupby("seed")
-    }
+    seed_curves = {}
+    for seed, g in sub.groupby("seed"):
+        g_sorted = g.sort_values("iteration")
+        seed_curves[seed] = dict(zip(g_sorted["iteration"], g_sorted[value_col]))
     means, stds = [], []
     for it in iters:
         vals = [c[it] for c in seed_curves.values() if it in c]
@@ -55,17 +55,16 @@ def _cumulative_seed_means(
     sub: pd.DataFrame, iters: list, lo: float, hi: float
 ) -> dict[int, dict]:
     """Per-seed cumulative-mean (normalised) of ``fitness_at_eval`` up to each iter."""
-    rng = hi - lo
     seed_means: dict[int, dict] = {}
     for seed, g in sub.groupby("seed"):
-        g_sorted = g.sort_values(["iteration", "eval_idx"])
+        by_iter = g.groupby("iteration")["fitness_at_eval"]
         cum_sum, cum_count, per_iter = 0.0, 0, {}
         for it in iters:
-            batch = g_sorted[g_sorted["iteration"] == it]["fitness_at_eval"].dropna()
-            cum_sum += float(batch.sum())
+            batch = by_iter.get_group(it).dropna() if it in by_iter.groups else []
+            cum_sum += float(np.sum(batch))
             cum_count += len(batch)
             if cum_count > 0:
-                per_iter[it] = (cum_sum / cum_count - lo) / rng if rng > 1e-8 else 0.0
+                per_iter[it] = _normalise(cum_sum / cum_count, lo, hi)
         seed_means[seed] = per_iter
     return seed_means
 
@@ -74,6 +73,27 @@ def _plot_band(ax, x, means, spread, color, label) -> None:
     """Plot a mean line with a ±spread shaded band."""
     ax.plot(x, means, color=color, label=label, linewidth=1.8)
     ax.fill_between(x, means - spread, means + spread, color=color, alpha=0.15)
+
+
+def _hexbin_panel(ax, x: np.ndarray, y: np.ndarray, x_col: str) -> None:
+    """Draw a score-vs-DMS hexbin with a regression line and r / rho annotation."""
+    ax.set_xlabel(SCORE_LABELS.get(x_col, x_col))
+    ax.set_ylabel("Oracle DMS score")
+    if len(x) < 2:  # need at least two points to fit / correlate
+        ax.text(0.5, 0.5, "insufficient data", ha="center", va="center",
+                transform=ax.transAxes)
+        return
+    ax.hexbin(x, y, gridsize=45, mincnt=1, bins="log", cmap="Blues", linewidths=0, rasterized=True)
+    m, b = np.polyfit(x, y, 1)
+    x_line = np.array([x.min(), x.max()])
+    ax.plot(x_line, m * x_line + b, color="#E84646", linewidth=1.4, zorder=5)
+    r, _ = stats.pearsonr(x, y)
+    rho, _ = stats.spearmanr(x, y)
+    ax.annotate(
+        f"r = {r:.2f},  ρ = {rho:.2f}\nn = {len(x):,}",
+        xy=(0.05, 0.95), xycoords="axes fraction", va="top",
+        bbox={"boxstyle": "round,pad=0.3", "fc": "white", "alpha": 0.7, "lw": 0},
+    )
 
 
 def _facet_legend(fig, axes: list, n_panels: int, ncol_used: int) -> None:
@@ -107,21 +127,8 @@ def plot_score_hexbin(scores_df: pd.DataFrame, dataset: str, x_col: str) -> plt.
     x, y = sub[x_col].to_numpy(), sub["DMS_score"].to_numpy()
 
     fig, ax = plt.subplots(figsize=(6, 5))
-    ax.hexbin(x, y, gridsize=45, mincnt=1, bins="log", cmap="Blues", linewidths=0, rasterized=True)
-    m, b = np.polyfit(x, y, 1)
-    x_line = np.array([x.min(), x.max()])
-    ax.plot(x_line, m * x_line + b, color="#E84646", linewidth=1.4, zorder=5)
-
-    r, _ = stats.pearsonr(x, y)
-    rho, _ = stats.spearmanr(x, y)
-    ax.annotate(
-        f"r = {r:.2f},  ρ = {rho:.2f}\nn = {len(x):,}",
-        xy=(0.05, 0.95), xycoords="axes fraction", va="top",
-        bbox={"boxstyle": "round,pad=0.3", "fc": "white", "alpha": 0.7, "lw": 0},
-    )
+    _hexbin_panel(ax, x, y, x_col)
     ax.set_title(dataset.upper(), fontweight="bold")
-    ax.set_xlabel(SCORE_LABELS.get(x_col, x_col))
-    ax.set_ylabel("Oracle DMS score")
     fig.tight_layout()
     return fig
 
@@ -204,49 +211,50 @@ def plot_alpha_single(
 # --------------------------------------------------------------------------- #
 
 
+def _facet_seed_curves(
+    df: pd.DataFrame, datasets: list[str], conditions: list[str],
+    value_col: str, ylabel: str, suptitle: str, ylim_bottom: bool = False,
+) -> plt.Figure:
+    """Facet mean +/- std seed curves of ``value_col`` by dataset (one panel each)."""
+    fig, axes, _, _ = _facet_grid(len(datasets))
+    conds = active_conditions(set(df["condition"]), conditions)
+    for idx, ds in enumerate(datasets):
+        ax = axes[idx]
+        ds_data = df[df["dataset"] == ds]
+        iters = sorted(ds_data["iteration"].unique())
+        for cond in conds:
+            means, stds = _seed_mean_std(ds_data[ds_data["condition"] == cond], iters, value_col)
+            _plot_band(ax, iters, means, stds, CONDITION_COLORS[cond], CONDITION_LABELS[cond])
+        if ylim_bottom:
+            ax.set_ylim(bottom=0)
+        ax.set_title(ds.upper(), fontweight="bold")
+        ax.set_xlabel("BO iteration")
+        ax.set_ylabel(ylabel)
+    _facet_legend(fig, axes, len(datasets), len(conds))
+    fig.suptitle(suptitle)
+    fig.tight_layout()
+    return fig
+
+
 def plot_convergence_facet(
     conv_df: pd.DataFrame, datasets: list[str], conditions: list[str]
 ) -> plt.Figure:
     """Best-so-far convergence faceted by dataset (mean +/- std, normalised)."""
-    fig, axes, _, n_cols = _facet_grid(len(datasets))
-    conds = active_conditions(set(conv_df["condition"]), conditions)
-    for idx, ds in enumerate(datasets):
-        ax = axes[idx]
-        ds_data = conv_df[conv_df["dataset"] == ds]
-        iters = sorted(ds_data["iteration"].unique())
-        for cond in conds:
-            means, stds = _seed_mean_std(ds_data[ds_data["condition"] == cond], iters, "best_so_far_norm")
-            _plot_band(ax, iters, means, stds, CONDITION_COLORS[cond], CONDITION_LABELS[cond])
-        ax.set_title(ds.upper(), fontweight="bold")
-        ax.set_xlabel("BO iteration")
-        ax.set_ylabel("Best so far (normalised)")
-    _facet_legend(fig, axes, len(datasets), len(conds))
-    fig.suptitle("BO convergence by dataset (mean ± 1 std across seeds, normalised)")
-    fig.tight_layout()
-    return fig
+    return _facet_seed_curves(
+        conv_df, datasets, conditions, "best_so_far_norm", "Best so far (normalised)",
+        "BO convergence by dataset (mean ± 1 std across seeds, normalised)",
+    )
 
 
 def plot_alpha_facet(
     alpha_df: pd.DataFrame, datasets: list[str], conditions: list[str]
 ) -> plt.Figure:
     """Learnable-alpha trajectory faceted by dataset (mean +/- std across seeds)."""
-    fig, axes, _, n_cols = _facet_grid(len(datasets))
-    conds = active_conditions(set(alpha_df["condition"]), conditions)
-    for idx, ds in enumerate(datasets):
-        ax = axes[idx]
-        ds_data = alpha_df[alpha_df["dataset"] == ds]
-        iters = sorted(ds_data["iteration"].unique())
-        for cond in conds:
-            means, stds = _seed_mean_std(ds_data[ds_data["condition"] == cond], iters, "alpha")
-            _plot_band(ax, iters, means, stds, CONDITION_COLORS[cond], CONDITION_LABELS[cond])
-        ax.set_ylim(bottom=0)
-        ax.set_title(ds.upper(), fontweight="bold")
-        ax.set_xlabel("BO iteration")
-        ax.set_ylabel("α (prior weight)")
-    _facet_legend(fig, axes, len(datasets), len(conds))
-    fig.suptitle("Alpha (prior weight) trajectory by dataset (mean ± 1 std across seeds)")
-    fig.tight_layout()
-    return fig
+    return _facet_seed_curves(
+        alpha_df, datasets, conditions, "alpha", "α (prior weight)",
+        "Alpha (prior weight) trajectory by dataset (mean ± 1 std across seeds)",
+        ylim_bottom=True,
+    )
 
 
 def plot_final_best_facet(
@@ -346,14 +354,13 @@ def plot_topn_activity(
     rows: list[dict] = []
     for (cond, ds, seed), grp in conv_df.groupby(["condition", "dataset", "seed"]):
         lo, hi = min_map.get(ds, 0.0), max_map.get(ds, 1.0)
-        rng = hi - lo
         vals = grp["fitness_at_eval"].dropna().sort_values(ascending=False).to_numpy()[:n]
         if vals.size == 0:
             continue
         rows.append({
             "condition": cond,
-            "top_n_mean": (float(vals.mean()) - lo) / rng if rng > 1e-8 else 0.0,
-            "top_n_median": (float(np.median(vals)) - lo) / rng if rng > 1e-8 else 0.0,
+            "top_n_mean": _normalise(float(vals.mean()), lo, hi),
+            "top_n_median": _normalise(float(np.median(vals)), lo, hi),
         })
     topn_df = pd.DataFrame(rows)
     colors = [CONDITION_COLORS[c] for c in conds]
@@ -383,7 +390,7 @@ def plot_score_hexbin_facet(
     scores_df: pd.DataFrame, datasets: list[str], x_col: str
 ) -> plt.Figure:
     """Hexbin of a zero-shot score vs oracle DMS, faceted by dataset, with r / rho."""
-    fig, axes, _, n_cols = _facet_grid(len(datasets), panel=(4.5, 4))
+    fig, axes, _, _ = _facet_grid(len(datasets), panel=(4.5, 4))
     for idx, ds in enumerate(datasets):
         ax = axes[idx]
         sub = scores_df[scores_df["dataset"] == ds].dropna(subset=[x_col, "DMS_score"])
@@ -391,20 +398,8 @@ def plot_score_hexbin_facet(
             ax.set_visible(False)
             continue
         x, y = sub[x_col].to_numpy(), sub["DMS_score"].to_numpy()
-        ax.hexbin(x, y, gridsize=45, mincnt=1, bins="log", cmap="Blues", linewidths=0, rasterized=True)
-        m, b = np.polyfit(x, y, 1)
-        x_line = np.array([x.min(), x.max()])
-        ax.plot(x_line, m * x_line + b, color="#E84646", linewidth=1.4, zorder=5)
-        r, _ = stats.pearsonr(x, y)
-        rho, _ = stats.spearmanr(x, y)
+        _hexbin_panel(ax, x, y, x_col)
         ax.set_title(ds.upper(), fontweight="bold")
-        ax.set_xlabel(SCORE_LABELS.get(x_col, x_col))
-        ax.set_ylabel("Oracle DMS score")
-        ax.annotate(
-            f"r = {r:.2f},  ρ = {rho:.2f}\nn = {len(x):,}",
-            xy=(0.05, 0.95), xycoords="axes fraction", va="top",
-            bbox={"boxstyle": "round,pad=0.3", "fc": "white", "alpha": 0.7, "lw": 0},
-        )
     for idx in range(len(datasets), len(axes)):
         axes[idx].set_visible(False)
     fig.suptitle(f"{SCORE_LABELS.get(x_col, x_col)} vs oracle DMS score")

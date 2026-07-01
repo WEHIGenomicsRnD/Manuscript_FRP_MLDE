@@ -5,9 +5,9 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 from scipy import stats
-from statsmodels.stats.multitest import multipletests
 
-from priors_config import CONDITION_LABELS, CONDITION_ORDER, DATASETS, active_conditions
+from priors_config import CONDITION_LABELS, DATASETS, active_conditions
+from frp_mlde.statistics.analysis import apply_benjamini_hochberg
 
 
 def final_best_summary(run_metrics_df: pd.DataFrame) -> pd.DataFrame:
@@ -40,12 +40,10 @@ def wilcoxon_vs_no_prior(
 
     present = set(run_metrics_df["condition"])
     test_conds = [c for c in active_conditions(present) if c != "no_prior"]
+    ref_df = run_metrics_df[run_metrics_df["condition"] == "no_prior"]
     rows: list[dict] = []
     for ds in DATASETS:
-        ref = (
-            run_metrics_df[(run_metrics_df["condition"] == "no_prior") & (run_metrics_df["dataset"] == ds)]
-            .sort_values("seed")["final_best_norm"].to_numpy()
-        )
+        ref = ref_df[ref_df["dataset"] == ds].sort_values("seed")["final_best_norm"].to_numpy()
         for cond in test_conds:
             alt = (
                 run_metrics_df[(run_metrics_df["condition"] == cond) & (run_metrics_df["dataset"] == ds)]
@@ -73,7 +71,7 @@ def wilcoxon_vs_no_prior(
     valid = ~np.isnan(p_raw)
     q = np.full(p_raw.shape, np.nan)
     if valid.any():
-        q[valid] = multipletests(p_raw[valid], alpha=0.05, method="fdr_bh")[1]
+        q[valid] = apply_benjamini_hochberg(p_raw[valid].tolist(), alpha=0.05)["adjusted_p_values"]
     for i, r in enumerate(rows):
         r["p_value (raw)"] = round(float(p_raw[i]), 3) if valid[i] else np.nan
         r["q_value (BH)"] = round(float(q[i]), 3) if valid[i] else np.nan
