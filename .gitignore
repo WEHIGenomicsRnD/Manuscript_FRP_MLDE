@@ -113,3 +113,6 @@ notebooks/**/*.fasta
 notebooks/**/*.pkl
 *.png
 *.html
+
+# Local symlink to Overleaf manuscript repo (not part of this repo)
+manuscript
