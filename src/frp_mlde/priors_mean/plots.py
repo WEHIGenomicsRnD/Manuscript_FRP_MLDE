@@ -66,9 +66,11 @@ def _cumulative_seed_means(
     }
 
 
-def _plot_band(ax, x, means, spread, color, label) -> None:
+def _plot_band(
+    ax, x, means, spread, color, label, *, marker: str | None = None, markersize: float = 4
+) -> None:
     """Plot a mean line with a ±spread shaded band."""
-    ax.plot(x, means, color=color, label=label, linewidth=1.8)
+    ax.plot(x, means, color=color, label=label, linewidth=1.8, marker=marker, markersize=markersize)
     ax.fill_between(x, means - spread, means + spread, color=color, alpha=0.15)
 
 
@@ -205,17 +207,30 @@ def plot_score_comparison_rows(
     sub_ds = scores_df[scores_df["dataset"] == dataset]
     n = len(x_cols)
 
+    fig_width = 6 + n * 0.9 + 2.3
     fig, axes = plt.subplots(
-        n, 2, figsize=(6 + n * 0.9 + 2.3, 5 + (n - 1) * 3.5),
+        n, 2, figsize=(fig_width, 5 + (n - 1) * 3.5),
         gridspec_kw={"width_ratios": [10, 0.6]}, squeeze=False,
     )
+
+    # This panel's canvas is wider than the single-protein plots (7 in reference, e.g.
+    # plot_convergence_single), so fonts at the shared rcParams size render visually
+    # smaller once both are scaled to a common width for manuscript assembly. Scale
+    # label/tick fonts up by the same factor to keep apparent text size consistent.
+    label_scale = fig_width / 7.0
+    label_fontsize = plt.rcParams["axes.labelsize"] * label_scale
+    tick_fontsize = plt.rcParams["xtick.labelsize"] * label_scale
 
     for row, x_col in enumerate(x_cols):
         ax, cb_ax = axes[row]
         cond = SCORE_CONDITION_MAP.get(x_col, x_col)
         label = labels.get(cond, cond)
+        ax.tick_params(axis="both", labelsize=tick_fontsize)
         if row == n - 1:
-            ax.set_xlabel(xlabel if xlabel is not None else "Zero-shot score")
+            ax.set_xlabel(
+                xlabel if xlabel is not None else "Zero-shot score",
+                fontsize=label_fontsize, fontweight=plt.rcParams["axes.labelweight"],
+            )
 
         sub = sub_ds.dropna(subset=[x_col, "DMS_score"])
         x, y = sub[x_col].to_numpy(), sub["DMS_score"].to_numpy()
@@ -236,7 +251,7 @@ def plot_score_comparison_rows(
         )
 
     fig.supylabel(ylabel if ylabel is not None else "Oracle DMS score",
-                   fontsize=plt.rcParams["axes.labelsize"], fontweight=plt.rcParams["axes.labelweight"])
+                   fontsize=label_fontsize, fontweight=plt.rcParams["axes.labelweight"])
     fig.suptitle(title if title is not None else dataset_label(dataset))
     fig.tight_layout()
     return fig
@@ -256,7 +271,7 @@ def plot_convergence_single(
     fig, ax = plt.subplots(figsize=(7, 5))
     for cond in conds:
         means, stds = _seed_mean_std(ds_data[ds_data["condition"] == cond], iters, "best_so_far_norm")
-        _plot_band(ax, iters, means, stds, CONDITION_COLORS[cond], labels[cond])
+        _plot_band(ax, iters, means, stds, CONDITION_COLORS[cond], labels[cond], marker="o", markersize=4)
     ax.xaxis.set_major_locator(plt.MaxNLocator(integer=True))
     ax.set_xlabel(xlabel if xlabel is not None else "Batch")
     ax.set_ylabel(ylabel if ylabel is not None else "Best observed variant")
@@ -313,7 +328,7 @@ def plot_alpha_single(
     fig, ax = plt.subplots(figsize=(7, 5))
     for cond in conds:
         means, stds = _seed_mean_std(ds_data[ds_data["condition"] == cond], iters, "alpha")
-        _plot_band(ax, iters, means, stds, CONDITION_COLORS[cond], labels[cond])
+        _plot_band(ax, iters, means, stds, CONDITION_COLORS[cond], labels[cond], marker="o", markersize=4)
     ax.set_ylim(bottom=0)
     ax.xaxis.set_major_locator(plt.MaxNLocator(integer=True))
     ax.set_xlabel(xlabel if xlabel is not None else "Batch")
@@ -551,27 +566,6 @@ def plot_score_hexbin_facet(
 _DATASET_MARKERS: tuple[str, ...] = ("o", "s", "^", "D", "v", "P", "X", "*")
 
 
-def _fit_ci_band(
-    x: np.ndarray, y: np.ndarray, xx: np.ndarray, *, alpha: float = 0.05
-) -> tuple[np.ndarray, np.ndarray, float, float]:
-    """OLS fit of ``y ~ x``; return (line, half-width CI band, Pearson r, p) on ``xx``.
-
-    The band is the (1 - ``alpha``) confidence interval for the *mean* response.
-    """
-    slope, intercept, r, p, _ = stats.linregress(x, y)
-    line = intercept + slope * xx
-    n = x.size
-    dof = n - 2
-    if dof < 1:
-        return line, np.zeros_like(xx), float(r), float(p)
-    resid = y - (intercept + slope * x)
-    s_err = np.sqrt(np.sum(resid**2) / dof)
-    ssx = np.sum((x - x.mean()) ** 2)
-    se_mean = s_err * np.sqrt(1.0 / n + (xx - x.mean()) ** 2 / ssx) if ssx > 0 else np.zeros_like(xx)
-    t_val = stats.t.ppf(1.0 - alpha / 2.0, dof)
-    return line, t_val * se_mean, float(r), float(p)
-
-
 def plot_benefit_vs_informativeness(
     cell_summary: pd.DataFrame,
     *,
@@ -589,15 +583,12 @@ def plot_benefit_vs_informativeness(
     prior with oracle DMS, y = mean fractional regret reduction vs. ``no_prior``
     (± 1 SEM). Colour encodes the prior condition (shared ``CONDITION_COLORS``) and
     marker shape encodes the dataset. Scrambled controls sit at ρ ≈ 0 and the oracle at
-    ρ = 1, anchoring the informativeness axis. An OLS fit with 95 % CI band and the
-    Pearson r / p across the plotted cells summarises the trend; a dashed line at
-    y = 0 marks parity with ``no_prior``.
+    ρ = 1, anchoring the informativeness axis. A dashed line at y = 0 marks parity with
+    ``no_prior``.
 
-    ``conditions`` restricts (and orders the legend of) which prior conditions are shown
-    — the trend is fitted only over the plotted cells, so keep the ρ ≈ 0 / ρ = 1 anchors
-    if the fit is to span the full informativeness range. ``condition_labels`` overrides
-    the legend labels (e.g. ``MAIN_CONDITION_LABELS`` to show "pMMS" for the raw score).
-    No title is drawn unless ``title`` is given.
+    ``conditions`` restricts (and orders the legend of) which prior conditions are shown.
+    ``condition_labels`` overrides the legend labels (e.g. ``MAIN_CONDITION_LABELS`` to
+    show "pMMS" for the raw score). No title is drawn unless ``title`` is given.
     """
     labels = condition_labels if condition_labels is not None else CONDITION_LABELS
     fig, ax = plt.subplots(figsize=(7, 5.5))
@@ -615,20 +606,6 @@ def plot_benefit_vs_informativeness(
     marker_map = {ds: _DATASET_MARKERS[i % len(_DATASET_MARKERS)] for i, ds in enumerate(datasets)}
 
     ax.axhline(0.0, ls="--", color="0.5", lw=1.2, zorder=1)
-
-    # Trend fit + CI band across all plotted cells (the full informativeness range).
-    x = df["spearman"].to_numpy()
-    y = df["benefit_mean"].to_numpy()
-    if x.size >= 3:
-        xx = np.linspace(x.min(), x.max(), 100)
-        line, band, r, p = _fit_ci_band(x, y, xx)
-        ax.plot(xx, line, color="0.25", lw=1.5, zorder=2)
-        ax.fill_between(xx, line - band, line + band, color="0.25", alpha=0.12, zorder=1)
-        ax.text(
-            0.03, 0.97, f"Pearson r = {r:.2f}\np = {p:.1e}  (n = {x.size})",
-            transform=ax.transAxes, va="top", ha="left",
-            bbox=dict(boxstyle="round", fc="white", ec="0.7", alpha=0.85),
-        )
 
     for _, row in df.iterrows():
         ax.errorbar(
