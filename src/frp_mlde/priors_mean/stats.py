@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 from scipy import stats
 
-from priors_config import CONDITION_LABELS, DATASETS, active_conditions
+from frp_mlde.priors_mean.config import CONDITION_LABELS, DATASETS, active_conditions
 from frp_mlde.statistics.analysis import apply_benjamini_hochberg
 
 

@@ -12,6 +12,7 @@ __all__ = [
     "data",
     "ml",
     "mutations",
+    "priors_mean",
     "protein_lm",
     "sequences",
     "statistics",

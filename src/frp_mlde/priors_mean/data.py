@@ -12,7 +12,7 @@ import warnings
 import numpy as np
 import pandas as pd
 
-from priors_config import BO_DIR, DATASETS, SCORES_DIR
+from frp_mlde.priors_mean.config import BO_DIR, DATASETS, SCORES_DIR
 
 
 def load_convergence(datasets: list[str] | None = None) -> pd.DataFrame:

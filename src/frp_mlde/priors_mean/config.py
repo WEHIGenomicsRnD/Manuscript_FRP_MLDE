@@ -6,7 +6,6 @@ self-contained data built by ``build_priors_data.py``.
 
 from __future__ import annotations
 
-import sys
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -15,14 +14,8 @@ import matplotlib.pyplot as plt
 # Paths
 # --------------------------------------------------------------------------- #
 
-#: Repo root = three levels up from this file (notebooks/priors_mean/src/).
+#: Repo root = three levels up from this file (src/frp_mlde/priors_mean/).
 REPO_ROOT = Path(__file__).resolve().parents[3]
-
-# Make the installed-style package importable so the shared frp_mlde utilities
-# (e.g. statistics) can be reused regardless of how these modules are launched.
-_SRC_ROOT = REPO_ROOT / "src"
-if _SRC_ROOT.exists() and str(_SRC_ROOT) not in sys.path:
-    sys.path.insert(0, str(_SRC_ROOT))
 
 DATA_DIR = REPO_ROOT / "data" / "priors_mean"
 BO_DIR = DATA_DIR / "bo"

@@ -13,13 +13,13 @@ import pandas as pd
 import seaborn as sns
 from scipy import stats
 
-from priors_config import (
+from frp_mlde.priors_mean.config import (
     CONDITION_COLORS,
     CONDITION_LABELS,
     SCORE_LABELS,
     active_conditions,
 )
-from priors_data import _normalise
+from frp_mlde.priors_mean.data import _normalise
 
 # --------------------------------------------------------------------------- #
 # Shared helpers
@@ -75,10 +75,13 @@ def _plot_band(ax, x, means, spread, color, label) -> None:
     ax.fill_between(x, means - spread, means + spread, color=color, alpha=0.15)
 
 
-def _hexbin_panel(ax, x: np.ndarray, y: np.ndarray, x_col: str) -> None:
+def _hexbin_panel(
+    ax, x: np.ndarray, y: np.ndarray, x_col: str,
+    *, xlabel: str | None = None, ylabel: str | None = None,
+) -> None:
     """Draw a score-vs-DMS hexbin with a regression line and r / rho annotation."""
-    ax.set_xlabel(SCORE_LABELS.get(x_col, x_col))
-    ax.set_ylabel("Oracle DMS score")
+    ax.set_xlabel(xlabel if xlabel is not None else SCORE_LABELS.get(x_col, x_col))
+    ax.set_ylabel(ylabel if ylabel is not None else "Oracle DMS score")
     if len(x) < 2:  # need at least two points to fit / correlate
         ax.text(0.5, 0.5, "insufficient data", ha="center", va="center",
                 transform=ax.transAxes)
@@ -121,20 +124,24 @@ def _facet_legend(fig, axes: list, n_panels: int, ncol_used: int) -> None:
 # --------------------------------------------------------------------------- #
 
 
-def plot_score_hexbin(scores_df: pd.DataFrame, dataset: str, x_col: str) -> plt.Figure:
+def plot_score_hexbin(
+    scores_df: pd.DataFrame, dataset: str, x_col: str,
+    *, title: str | None = None, xlabel: str | None = None, ylabel: str | None = None,
+) -> plt.Figure:
     """Hexbin of a zero-shot score vs oracle DMS for one dataset, with r / rho."""
     sub = scores_df[scores_df["dataset"] == dataset].dropna(subset=[x_col, "DMS_score"])
     x, y = sub[x_col].to_numpy(), sub["DMS_score"].to_numpy()
 
     fig, ax = plt.subplots(figsize=(6, 5))
-    _hexbin_panel(ax, x, y, x_col)
-    ax.set_title(dataset.upper(), fontweight="bold")
+    _hexbin_panel(ax, x, y, x_col, xlabel=xlabel, ylabel=ylabel)
+    ax.set_title(title if title is not None else dataset.upper(), fontweight="bold")
     fig.tight_layout()
     return fig
 
 
 def plot_convergence_single(
-    conv_df: pd.DataFrame, dataset: str, conditions: list[str]
+    conv_df: pd.DataFrame, dataset: str, conditions: list[str],
+    *, title: str | None = None, xlabel: str | None = None, ylabel: str | None = None,
 ) -> plt.Figure:
     """Best-so-far convergence (mean +/- std across seeds, normalised) for one dataset."""
     ds_data = conv_df[conv_df["dataset"] == dataset]
@@ -146,16 +153,17 @@ def plot_convergence_single(
         means, stds = _seed_mean_std(ds_data[ds_data["condition"] == cond], iters, "best_so_far_norm")
         _plot_band(ax, iters, means, stds, CONDITION_COLORS[cond], CONDITION_LABELS[cond])
     ax.xaxis.set_major_locator(plt.MaxNLocator(integer=True))
-    ax.set_xlabel("Batch")
-    ax.set_ylabel("Best observed variant (normalised)")
-    ax.set_title(f"{dataset.upper()}: BO convergence to best variant")
+    ax.set_xlabel(xlabel if xlabel is not None else "Batch")
+    ax.set_ylabel(ylabel if ylabel is not None else "Best observed variant (normalised)")
+    ax.set_title(title if title is not None else f"{dataset.upper()}: BO convergence to best variant")
     ax.legend(loc="lower right", frameon=True)
     fig.tight_layout()
     return fig
 
 
 def plot_cumulative_mean_single(
-    conv_df: pd.DataFrame, dataset: str, min_map, max_map, conditions: list[str]
+    conv_df: pd.DataFrame, dataset: str, min_map, max_map, conditions: list[str],
+    *, title: str | None = None, xlabel: str | None = None, ylabel: str | None = None,
 ) -> plt.Figure:
     """Cumulative mean fitness (mean +/- SEM across seeds, normalised) for one dataset."""
     ds_data = conv_df[conv_df["dataset"] == dataset]
@@ -176,16 +184,17 @@ def plot_cumulative_mean_single(
                 linewidth=1.8, marker="o", markersize=4)
         ax.fill_between(iters, means - sems, means + sems, color=CONDITION_COLORS[cond], alpha=0.15)
     ax.xaxis.set_major_locator(plt.MaxNLocator(integer=True))
-    ax.set_xlabel("Batch")
-    ax.set_ylabel("Cumulative mean fitness (normalised)")
-    ax.set_title(f"{dataset.upper()}: cumulative mean fitness")
+    ax.set_xlabel(xlabel if xlabel is not None else "Batch")
+    ax.set_ylabel(ylabel if ylabel is not None else "Cumulative mean fitness (normalised)")
+    ax.set_title(title if title is not None else f"{dataset.upper()}: cumulative mean fitness")
     ax.legend(loc="lower right", frameon=True)
     fig.tight_layout()
     return fig
 
 
 def plot_alpha_single(
-    alpha_df: pd.DataFrame, dataset: str, conditions: list[str]
+    alpha_df: pd.DataFrame, dataset: str, conditions: list[str],
+    *, title: str | None = None, xlabel: str | None = None, ylabel: str | None = None,
 ) -> plt.Figure:
     """Learnable-alpha (prior weight) trajectory for one dataset."""
     ds_data = alpha_df[alpha_df["dataset"] == dataset]
@@ -198,9 +207,9 @@ def plot_alpha_single(
         _plot_band(ax, iters, means, stds, CONDITION_COLORS[cond], CONDITION_LABELS[cond])
     ax.set_ylim(bottom=0)
     ax.xaxis.set_major_locator(plt.MaxNLocator(integer=True))
-    ax.set_xlabel("Batch")
-    ax.set_ylabel("α (prior weight)")
-    ax.set_title(f"{dataset.upper()}: alpha trajectory")
+    ax.set_xlabel(xlabel if xlabel is not None else "Batch")
+    ax.set_ylabel(ylabel if ylabel is not None else "α (prior weight)")
+    ax.set_title(title if title is not None else f"{dataset.upper()}: alpha trajectory")
     ax.legend(loc="upper right", frameon=True)
     fig.tight_layout()
     return fig
@@ -214,6 +223,7 @@ def plot_alpha_single(
 def _facet_seed_curves(
     df: pd.DataFrame, datasets: list[str], conditions: list[str],
     value_col: str, ylabel: str, suptitle: str, ylim_bottom: bool = False,
+    *, xlabel: str | None = None,
 ) -> plt.Figure:
     """Facet mean +/- std seed curves of ``value_col`` by dataset (one panel each)."""
     fig, axes, _, _ = _facet_grid(len(datasets))
@@ -228,7 +238,7 @@ def _facet_seed_curves(
         if ylim_bottom:
             ax.set_ylim(bottom=0)
         ax.set_title(ds.upper(), fontweight="bold")
-        ax.set_xlabel("BO iteration")
+        ax.set_xlabel(xlabel if xlabel is not None else "BO iteration")
         ax.set_ylabel(ylabel)
     _facet_legend(fig, axes, len(datasets), len(conds))
     fig.suptitle(suptitle)
@@ -237,28 +247,35 @@ def _facet_seed_curves(
 
 
 def plot_convergence_facet(
-    conv_df: pd.DataFrame, datasets: list[str], conditions: list[str]
+    conv_df: pd.DataFrame, datasets: list[str], conditions: list[str],
+    *, suptitle: str | None = None, xlabel: str | None = None, ylabel: str | None = None,
 ) -> plt.Figure:
     """Best-so-far convergence faceted by dataset (mean +/- std, normalised)."""
     return _facet_seed_curves(
-        conv_df, datasets, conditions, "best_so_far_norm", "Best so far (normalised)",
-        "BO convergence by dataset (mean ± 1 std across seeds, normalised)",
+        conv_df, datasets, conditions, "best_so_far_norm",
+        ylabel if ylabel is not None else "Best so far (normalised)",
+        suptitle if suptitle is not None else "BO convergence by dataset (mean ± 1 std across seeds, normalised)",
+        xlabel=xlabel,
     )
 
 
 def plot_alpha_facet(
-    alpha_df: pd.DataFrame, datasets: list[str], conditions: list[str]
+    alpha_df: pd.DataFrame, datasets: list[str], conditions: list[str],
+    *, suptitle: str | None = None, xlabel: str | None = None, ylabel: str | None = None,
 ) -> plt.Figure:
     """Learnable-alpha trajectory faceted by dataset (mean +/- std across seeds)."""
     return _facet_seed_curves(
-        alpha_df, datasets, conditions, "alpha", "α (prior weight)",
-        "Alpha (prior weight) trajectory by dataset (mean ± 1 std across seeds)",
+        alpha_df, datasets, conditions, "alpha",
+        ylabel if ylabel is not None else "α (prior weight)",
+        suptitle if suptitle is not None else "Alpha (prior weight) trajectory by dataset (mean ± 1 std across seeds)",
         ylim_bottom=True,
+        xlabel=xlabel,
     )
 
 
 def plot_final_best_facet(
-    run_metrics_df: pd.DataFrame, datasets: list[str], conditions: list[str]
+    run_metrics_df: pd.DataFrame, datasets: list[str], conditions: list[str],
+    *, suptitle: str | None = None, ylabel: str | None = None,
 ) -> plt.Figure:
     """Final-best fitness box plots by condition, one panel per dataset (normalised)."""
     conds = active_conditions(set(run_metrics_df["condition"]), conditions)
@@ -266,6 +283,7 @@ def plot_final_best_facet(
     palette = {CONDITION_LABELS[c]: CONDITION_COLORS[c] for c in conds}
     plot_df = run_metrics_df.assign(condition_label=run_metrics_df["condition"].map(CONDITION_LABELS))
     ds_list = [d for d in datasets if d in plot_df["dataset"].unique()]
+    ylabel = ylabel if ylabel is not None else "Final best fitness (normalised)"
 
     fig, axes = plt.subplots(1, len(ds_list), figsize=(3.5 * len(ds_list), 5), squeeze=False)
     for col, (ax, ds) in enumerate(zip(axes.ravel(), ds_list)):
@@ -276,20 +294,22 @@ def plot_final_best_facet(
         )
         ax.set_title(ds.upper(), fontweight="bold")
         ax.set_xlabel("")
-        ax.set_ylabel("Final best fitness (normalised)" if col == 0 else "")
+        ax.set_ylabel(ylabel if col == 0 else "")
         ax.tick_params(axis="x", rotation=45)
         plt.setp(ax.get_xticklabels(), ha="right")
-    fig.suptitle("Final best fitness by condition (box = IQR across seeds, normalised)")
+    fig.suptitle(suptitle if suptitle is not None else "Final best fitness by condition (box = IQR across seeds, normalised)")
     fig.tight_layout()
     return fig
 
 
 def plot_aucc_facet(
-    run_metrics_df: pd.DataFrame, datasets: list[str], conditions: list[str]
+    run_metrics_df: pd.DataFrame, datasets: list[str], conditions: list[str],
+    *, suptitle: str | None = None, ylabel: str | None = None,
 ) -> plt.Figure:
     """AUCC bar chart (mean +/- SEM across seeds) by condition, one panel per dataset."""
     conds = active_conditions(set(run_metrics_df["condition"]), conditions)
     ds_list = [d for d in datasets if d in run_metrics_df["dataset"].unique()]
+    ylabel = ylabel if ylabel is not None else "Mean best-so-far AUCC (normalised)"
 
     fig, axes = plt.subplots(1, len(ds_list), figsize=(3.5 * len(ds_list), 5), squeeze=False)
     for col, (ax, ds) in enumerate(zip(axes.ravel(), ds_list)):
@@ -306,8 +326,8 @@ def plot_aucc_facet(
         ax.set_xticks(x_pos)
         ax.set_xticklabels([CONDITION_LABELS[c] for c in conds], rotation=45, ha="right")
         ax.set_title(ds.upper(), fontweight="bold")
-        ax.set_ylabel("Mean best-so-far AUCC (normalised)" if col == 0 else "")
-    fig.suptitle("Area under convergence curve (AUCC) by condition (mean ± 1 SEM, normalised)")
+        ax.set_ylabel(ylabel if col == 0 else "")
+    fig.suptitle(suptitle if suptitle is not None else "Area under convergence curve (AUCC) by condition (mean ± 1 SEM, normalised)")
     fig.tight_layout()
     return fig
 
@@ -315,12 +335,14 @@ def plot_aucc_facet(
 def plot_topk_fraction(
     run_metrics_df: pd.DataFrame, datasets: list[str], conditions: list[str],
     top_ks: tuple[float, ...] = (0.01, 0.05, 0.10),
+    *, suptitle: str | None = None, ylabel: str | None = None,
 ) -> plt.Figure:
     """Fraction of seeds reaching >= (1 - k) x oracle-max normalised fitness, grouped bars."""
     conds = active_conditions(set(run_metrics_df["condition"]), conditions)
     fig, axes, _, _ = _facet_grid(len(datasets))
     tk_colors = ["#4C78A8", "#F58518", "#E45756"]
     bar_w = 0.25
+    ylabel = ylabel if ylabel is not None else "Fraction of seeds"
     for idx, ds in enumerate(datasets):
         ax = axes[idx]
         sub = run_metrics_df[run_metrics_df["dataset"] == ds]
@@ -337,17 +359,18 @@ def plot_topk_fraction(
         ax.set_xticklabels([CONDITION_LABELS[c] for c in conds], rotation=40, ha="right")
         ax.set_ylim(0, 1.05)
         ax.set_title(ds.upper(), fontweight="bold")
-        ax.set_ylabel("Fraction of seeds")
+        ax.set_ylabel(ylabel)
         ax.legend(loc="upper right")
     for idx in range(len(datasets), len(axes)):
         axes[idx].set_visible(False)
-    fig.suptitle("Top-k fraction: seeds reaching top-k% normalised fitness")
+    fig.suptitle(suptitle if suptitle is not None else "Top-k fraction: seeds reaching top-k% normalised fitness")
     fig.tight_layout()
     return fig
 
 
 def plot_topn_activity(
-    conv_df: pd.DataFrame, min_map, max_map, conditions: list[str], n: int
+    conv_df: pd.DataFrame, min_map, max_map, conditions: list[str], n: int,
+    *, suptitle: str | None = None, mean_ylabel: str | None = None, median_ylabel: str | None = None,
 ) -> plt.Figure:
     """Top-n mean/median activity per campaign, pooled across datasets (normalised)."""
     conds = active_conditions(set(conv_df["condition"]), conditions)
@@ -365,11 +388,13 @@ def plot_topn_activity(
     topn_df = pd.DataFrame(rows)
     colors = [CONDITION_COLORS[c] for c in conds]
     tick_labels = [CONDITION_LABELS[c] for c in conds]
+    mean_ylabel = mean_ylabel if mean_ylabel is not None else f"Top-{n} mean fitness (normalised)"
+    median_ylabel = median_ylabel if median_ylabel is not None else f"Top-{n} median fitness (normalised)"
 
     fig, (ax_mean, ax_median) = plt.subplots(1, 2, figsize=(12, 5))
     for ax, metric, ylabel in [
-        (ax_mean, "top_n_mean", f"Top-{n} mean fitness (normalised)"),
-        (ax_median, "top_n_median", f"Top-{n} median fitness (normalised)"),
+        (ax_mean, "top_n_mean", mean_ylabel),
+        (ax_median, "top_n_median", median_ylabel),
     ]:
         data = [topn_df[topn_df["condition"] == c][metric].to_numpy() for c in conds]
         bp = ax.boxplot(data, patch_artist=True, medianprops={"color": "black", "linewidth": 1.5})
@@ -381,13 +406,14 @@ def plot_topn_activity(
         ax.set_ylabel(ylabel)
         ax.yaxis.grid(True, linestyle="--", alpha=0.5)
         ax.set_axisbelow(True)
-    fig.suptitle(f"Top-{n} activity by condition (pooled across datasets × seeds, normalised)")
+    fig.suptitle(suptitle if suptitle is not None else f"Top-{n} activity by condition (pooled across datasets × seeds, normalised)")
     fig.tight_layout()
     return fig
 
 
 def plot_score_hexbin_facet(
-    scores_df: pd.DataFrame, datasets: list[str], x_col: str
+    scores_df: pd.DataFrame, datasets: list[str], x_col: str,
+    *, suptitle: str | None = None, xlabel: str | None = None, ylabel: str | None = None,
 ) -> plt.Figure:
     """Hexbin of a zero-shot score vs oracle DMS, faceted by dataset, with r / rho."""
     fig, axes, _, _ = _facet_grid(len(datasets), panel=(4.5, 4))
@@ -398,10 +424,10 @@ def plot_score_hexbin_facet(
             ax.set_visible(False)
             continue
         x, y = sub[x_col].to_numpy(), sub["DMS_score"].to_numpy()
-        _hexbin_panel(ax, x, y, x_col)
+        _hexbin_panel(ax, x, y, x_col, xlabel=xlabel, ylabel=ylabel)
         ax.set_title(ds.upper(), fontweight="bold")
     for idx in range(len(datasets), len(axes)):
         axes[idx].set_visible(False)
-    fig.suptitle(f"{SCORE_LABELS.get(x_col, x_col)} vs oracle DMS score")
+    fig.suptitle(suptitle if suptitle is not None else f"{SCORE_LABELS.get(x_col, x_col)} vs oracle DMS score")
     fig.tight_layout()
     return fig
