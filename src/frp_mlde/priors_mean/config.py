@@ -62,6 +62,12 @@ CONDITION_LABELS: dict[str, str] = {
     "oracle_dms": "Oracle DMS",
 }
 
+#: Condition labels for the main-figure single-protein panels, where only one
+#: pMMS variant (raw) is shown alongside ESM-IF1, so the "(raw)" qualifier used
+#: to disambiguate it from "pMMS (corrected)" in the full-condition supplement
+#: plots is unnecessary.
+MAIN_CONDITION_LABELS: dict[str, str] = {**CONDITION_LABELS, "uncorrected_pmms": "pMMS"}
+
 _DARK2 = plt.get_cmap("Dark2")
 CONDITION_COLORS: dict[str, tuple] = {
     cond: _DARK2(idx) for idx, cond in enumerate(CONDITION_ORDER)
@@ -74,6 +80,16 @@ SCORE_LABELS: dict[str, str] = {
     "esmif_llr": "ESM-IF1 LLR",
     "pmms_corrected_scrambled": "Scrambled pMMS",
     "esmif_llr_scrambled": "Scrambled ESM-IF1",
+}
+
+#: Score column -> BO condition key, so score/DMS correlation plots reuse the
+#: same ``CONDITION_COLORS`` / ``CONDITION_LABELS`` as the BO-convergence plots.
+SCORE_CONDITION_MAP: dict[str, str] = {
+    "pmms_score": "uncorrected_pmms",
+    "pmms_corrected": "corrected_pmms",
+    "esmif_llr": "esmif",
+    "pmms_corrected_scrambled": "scrambled_pmms",
+    "esmif_llr_scrambled": "scrambled_esmif",
 }
 
 

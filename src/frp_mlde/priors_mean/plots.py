@@ -11,11 +11,14 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import seaborn as sns
+from matplotlib.colors import LinearSegmentedColormap
+from matplotlib.patches import Patch
 from scipy import stats
 
 from frp_mlde.priors_mean.config import (
     CONDITION_COLORS,
     CONDITION_LABELS,
+    SCORE_CONDITION_MAP,
     SCORE_LABELS,
     active_conditions,
 )
@@ -75,9 +78,15 @@ def _plot_band(ax, x, means, spread, color, label) -> None:
     ax.fill_between(x, means - spread, means + spread, color=color, alpha=0.15)
 
 
+def _condition_cmap(condition: str) -> LinearSegmentedColormap:
+    """Sequential white -> condition-colour colormap, for density plots keyed by condition."""
+    color = CONDITION_COLORS.get(condition, "#4C78A8")
+    return LinearSegmentedColormap.from_list(f"{condition}_seq", ["#ffffff", color])
+
+
 def _hexbin_panel(
     ax, x: np.ndarray, y: np.ndarray, x_col: str,
-    *, xlabel: str | None = None, ylabel: str | None = None,
+    *, xlabel: str | None = None, ylabel: str | None = None, cmap=None,
 ) -> None:
     """Draw a score-vs-DMS hexbin with a regression line and r / rho annotation."""
     ax.set_xlabel(xlabel if xlabel is not None else SCORE_LABELS.get(x_col, x_col))
@@ -86,7 +95,8 @@ def _hexbin_panel(
         ax.text(0.5, 0.5, "insufficient data", ha="center", va="center",
                 transform=ax.transAxes)
         return
-    ax.hexbin(x, y, gridsize=45, mincnt=1, bins="log", cmap="Blues", linewidths=0, rasterized=True)
+    ax.hexbin(x, y, gridsize=45, mincnt=1, bins="log",
+              cmap=cmap if cmap is not None else "Blues", linewidths=0, rasterized=True)
     m, b = np.polyfit(x, y, 1)
     x_line = np.array([x.min(), x.max()])
     ax.plot(x_line, m * x_line + b, color="#E84646", linewidth=1.4, zorder=5)
@@ -124,17 +134,62 @@ def _facet_legend(fig, axes: list, n_panels: int, ncol_used: int) -> None:
 # --------------------------------------------------------------------------- #
 
 
-def plot_score_hexbin(
-    scores_df: pd.DataFrame, dataset: str, x_col: str,
+def plot_score_comparison_single(
+    scores_df: pd.DataFrame, dataset: str, x_cols: list[str],
     *, title: str | None = None, xlabel: str | None = None, ylabel: str | None = None,
+    condition_labels: dict[str, str] | None = None, gridsize: int = 45,
 ) -> plt.Figure:
-    """Hexbin of a zero-shot score vs oracle DMS for one dataset, with r / rho."""
-    sub = scores_df[scores_df["dataset"] == dataset].dropna(subset=[x_col, "DMS_score"])
-    x, y = sub[x_col].to_numpy(), sub["DMS_score"].to_numpy()
+    """Overlaid hexbin densities of one or more zero-shot scores vs oracle DMS.
 
-    fig, ax = plt.subplots(figsize=(6, 5))
-    _hexbin_panel(ax, x, y, x_col, xlabel=xlabel, ylabel=ylabel)
+    Each column in ``x_cols`` is drawn as its own semi-transparent hexbin, coloured
+    by its mapped BO condition (via ``SCORE_CONDITION_MAP``) to match the colour
+    used for that condition in the BO-convergence plots, and annotated with its
+    Spearman rho. ``gridsize`` controls the hexbin resolution (passed straight to
+    :meth:`~matplotlib.axes.Axes.hexbin`).
+    """
+    labels = condition_labels or CONDITION_LABELS
+    sub_ds = scores_df[scores_df["dataset"] == dataset]
+    n = len(x_cols)
+
+    # Main plot + one narrow density colorbar per score column + a legend column,
+    # all laid out left-to-right so the wide main panel leaves room on the right
+    # for both without overlapping.
+    fig, axes = plt.subplots(
+        1, n + 2, figsize=(6 + n * 0.9 + 2.3, 5),
+        gridspec_kw={"width_ratios": [10] + [0.6] * n + [3]},
+    )
+    ax, cb_axes, legend_ax = axes[0], axes[1:1 + n], axes[-1]
+    legend_ax.axis("off")
+
+    legend_handles = []
+    annotations = []
+    for x_col, cb_ax in zip(x_cols, cb_axes):
+        cond = SCORE_CONDITION_MAP.get(x_col, x_col)
+        color = CONDITION_COLORS.get(cond, "#4C78A8")
+        label = labels.get(cond, cond)
+        legend_handles.append(Patch(facecolor=color, label=label))
+        sub = sub_ds.dropna(subset=[x_col, "DMS_score"])
+        x, y = sub[x_col].to_numpy(), sub["DMS_score"].to_numpy()
+        if len(x) < 2:  # need at least two points to bin / correlate
+            cb_ax.axis("off")
+            continue
+        hb = ax.hexbin(x, y, gridsize=gridsize, mincnt=1, bins="log", cmap=_condition_cmap(cond),
+                        alpha=0.6, linewidths=0, rasterized=True)
+        cb = fig.colorbar(hb, cax=cb_ax)
+        cb.set_label(f"{label} (log₁₀ count)", fontsize=9)
+        rho, _ = stats.spearmanr(x, y)
+        annotations.append(f"{label}: ρ = {rho:.2f}")
+
+    ax.set_xlabel(xlabel if xlabel is not None else "Zero-shot score")
+    ax.set_ylabel(ylabel if ylabel is not None else "Oracle DMS score")
     ax.set_title(title if title is not None else dataset.upper(), fontweight="bold")
+    if annotations:
+        ax.annotate(
+            "\n".join(annotations),
+            xy=(0.05, 0.95), xycoords="axes fraction", va="top",
+            bbox={"boxstyle": "round,pad=0.3", "fc": "white", "alpha": 0.7, "lw": 0},
+        )
+    legend_ax.legend(handles=legend_handles, loc="center left", frameon=True)
     fig.tight_layout()
     return fig
 
@@ -142,8 +197,10 @@ def plot_score_hexbin(
 def plot_convergence_single(
     conv_df: pd.DataFrame, dataset: str, conditions: list[str],
     *, title: str | None = None, xlabel: str | None = None, ylabel: str | None = None,
+    condition_labels: dict[str, str] | None = None,
 ) -> plt.Figure:
     """Best-so-far convergence (mean +/- std across seeds, normalised) for one dataset."""
+    labels = condition_labels or CONDITION_LABELS
     ds_data = conv_df[conv_df["dataset"] == dataset]
     conds = active_conditions(set(ds_data["condition"]), conditions)
     iters = sorted(ds_data["iteration"].unique())
@@ -151,10 +208,10 @@ def plot_convergence_single(
     fig, ax = plt.subplots(figsize=(7, 5))
     for cond in conds:
         means, stds = _seed_mean_std(ds_data[ds_data["condition"] == cond], iters, "best_so_far_norm")
-        _plot_band(ax, iters, means, stds, CONDITION_COLORS[cond], CONDITION_LABELS[cond])
+        _plot_band(ax, iters, means, stds, CONDITION_COLORS[cond], labels[cond])
     ax.xaxis.set_major_locator(plt.MaxNLocator(integer=True))
     ax.set_xlabel(xlabel if xlabel is not None else "Batch")
-    ax.set_ylabel(ylabel if ylabel is not None else "Best observed variant (normalised)")
+    ax.set_ylabel(ylabel if ylabel is not None else "Best observed variant")
     ax.set_title(title if title is not None else f"{dataset.upper()}: BO convergence to best variant")
     ax.legend(loc="lower right", frameon=True)
     fig.tight_layout()
@@ -164,8 +221,10 @@ def plot_convergence_single(
 def plot_cumulative_mean_single(
     conv_df: pd.DataFrame, dataset: str, min_map, max_map, conditions: list[str],
     *, title: str | None = None, xlabel: str | None = None, ylabel: str | None = None,
+    condition_labels: dict[str, str] | None = None,
 ) -> plt.Figure:
     """Cumulative mean fitness (mean +/- SEM across seeds, normalised) for one dataset."""
+    labels = condition_labels or CONDITION_LABELS
     ds_data = conv_df[conv_df["dataset"] == dataset]
     conds = active_conditions(set(ds_data["condition"]), conditions)
     iters = sorted(ds_data["iteration"].unique())
@@ -180,12 +239,12 @@ def plot_cumulative_mean_single(
             means.append(np.mean(vals) if vals else np.nan)
             sems.append(np.std(vals) / np.sqrt(len(vals)) if len(vals) > 1 else 0.0)
         means, sems = np.asarray(means), np.asarray(sems)
-        ax.plot(iters, means, color=CONDITION_COLORS[cond], label=CONDITION_LABELS[cond],
+        ax.plot(iters, means, color=CONDITION_COLORS[cond], label=labels[cond],
                 linewidth=1.8, marker="o", markersize=4)
         ax.fill_between(iters, means - sems, means + sems, color=CONDITION_COLORS[cond], alpha=0.15)
     ax.xaxis.set_major_locator(plt.MaxNLocator(integer=True))
     ax.set_xlabel(xlabel if xlabel is not None else "Batch")
-    ax.set_ylabel(ylabel if ylabel is not None else "Cumulative mean fitness (normalised)")
+    ax.set_ylabel(ylabel if ylabel is not None else "Cumulative mean fitness")
     ax.set_title(title if title is not None else f"{dataset.upper()}: cumulative mean fitness")
     ax.legend(loc="lower right", frameon=True)
     fig.tight_layout()
@@ -195,8 +254,10 @@ def plot_cumulative_mean_single(
 def plot_alpha_single(
     alpha_df: pd.DataFrame, dataset: str, conditions: list[str],
     *, title: str | None = None, xlabel: str | None = None, ylabel: str | None = None,
+    condition_labels: dict[str, str] | None = None,
 ) -> plt.Figure:
     """Learnable-alpha (prior weight) trajectory for one dataset."""
+    labels = condition_labels or CONDITION_LABELS
     ds_data = alpha_df[alpha_df["dataset"] == dataset]
     conds = active_conditions(set(ds_data["condition"]), conditions)
     iters = sorted(ds_data["iteration"].unique())
@@ -204,7 +265,7 @@ def plot_alpha_single(
     fig, ax = plt.subplots(figsize=(7, 5))
     for cond in conds:
         means, stds = _seed_mean_std(ds_data[ds_data["condition"] == cond], iters, "alpha")
-        _plot_band(ax, iters, means, stds, CONDITION_COLORS[cond], CONDITION_LABELS[cond])
+        _plot_band(ax, iters, means, stds, CONDITION_COLORS[cond], labels[cond])
     ax.set_ylim(bottom=0)
     ax.xaxis.set_major_locator(plt.MaxNLocator(integer=True))
     ax.set_xlabel(xlabel if xlabel is not None else "Batch")
@@ -416,6 +477,7 @@ def plot_score_hexbin_facet(
     *, suptitle: str | None = None, xlabel: str | None = None, ylabel: str | None = None,
 ) -> plt.Figure:
     """Hexbin of a zero-shot score vs oracle DMS, faceted by dataset, with r / rho."""
+    cmap = _condition_cmap(SCORE_CONDITION_MAP.get(x_col, x_col))
     fig, axes, _, _ = _facet_grid(len(datasets), panel=(4.5, 4))
     for idx, ds in enumerate(datasets):
         ax = axes[idx]
@@ -424,7 +486,7 @@ def plot_score_hexbin_facet(
             ax.set_visible(False)
             continue
         x, y = sub[x_col].to_numpy(), sub["DMS_score"].to_numpy()
-        _hexbin_panel(ax, x, y, x_col, xlabel=xlabel, ylabel=ylabel)
+        _hexbin_panel(ax, x, y, x_col, xlabel=xlabel, ylabel=ylabel, cmap=cmap)
         ax.set_title(ds.upper(), fontweight="bold")
     for idx in range(len(datasets), len(axes)):
         axes[idx].set_visible(False)
