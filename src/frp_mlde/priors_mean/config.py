@@ -38,6 +38,13 @@ EXAMPLE_DATASET: str = "phot"
 #: Top-n sequences used for the pooled top-n activity figure (one BO batch).
 TOP_N: int = 24
 
+#: Dataset -> display name for plot titles, overriding the default upper-cased
+#: dataset key (e.g. "phot" is the ProteinGym LOV-domain assay commonly known by
+#: its construct name, CreiLOV).
+DATASET_DISPLAY_NAMES: dict[str, str] = {
+    "phot": "CreiLOV",
+}
+
 #: All prior conditions, in plotting order.
 CONDITION_ORDER: list[str] = [
     "no_prior",
@@ -96,3 +103,8 @@ SCORE_CONDITION_MAP: dict[str, str] = {
 def active_conditions(present: set[str], order: list[str] | None = None) -> list[str]:
     """Return ``order`` filtered to the conditions actually ``present`` in the data."""
     return [c for c in (order or CONDITION_ORDER) if c in present]
+
+
+def dataset_label(dataset: str) -> str:
+    """Display name for ``dataset`` in plot titles (``DATASET_DISPLAY_NAMES`` override, else upper-cased)."""
+    return DATASET_DISPLAY_NAMES.get(dataset, dataset.upper())

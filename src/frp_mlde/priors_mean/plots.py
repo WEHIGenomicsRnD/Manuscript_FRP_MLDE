@@ -21,6 +21,7 @@ from frp_mlde.priors_mean.config import (
     SCORE_CONDITION_MAP,
     SCORE_LABELS,
     active_conditions,
+    dataset_label,
 )
 from frp_mlde.priors_mean.data import _normalise
 
@@ -182,7 +183,7 @@ def plot_score_comparison_single(
 
     ax.set_xlabel(xlabel if xlabel is not None else "Zero-shot score")
     ax.set_ylabel(ylabel if ylabel is not None else "Oracle DMS score")
-    ax.set_title(title if title is not None else dataset.upper(), fontweight="bold")
+    ax.set_title(title if title is not None else dataset_label(dataset))
     if annotations:
         ax.annotate(
             "\n".join(annotations),
@@ -190,6 +191,60 @@ def plot_score_comparison_single(
             bbox={"boxstyle": "round,pad=0.3", "fc": "white", "alpha": 0.7, "lw": 0},
         )
     legend_ax.legend(handles=legend_handles, loc="center left", frameon=True)
+    fig.tight_layout()
+    return fig
+
+
+def plot_score_comparison_rows(
+    scores_df: pd.DataFrame, dataset: str, x_cols: list[str],
+    *, title: str | None = None, xlabel: str | None = None, ylabel: str | None = None,
+    condition_labels: dict[str, str] | None = None, gridsize: int = 45,
+) -> plt.Figure:
+    """Row-faceted hexbin of one or more zero-shot scores vs oracle DMS.
+
+    One row per ``x_cols`` entry (its own hexbin + density colorbar), coloured by
+    its mapped BO condition (via ``SCORE_CONDITION_MAP``) and annotated with its
+    Spearman rho. Uses the same width as :func:`plot_score_comparison_single`;
+    height grows with the number of rows so each hexbin keeps a sane aspect ratio
+    (a single row matches that function's height exactly).
+    """
+    labels = condition_labels or CONDITION_LABELS
+    sub_ds = scores_df[scores_df["dataset"] == dataset]
+    n = len(x_cols)
+
+    fig, axes = plt.subplots(
+        n, 2, figsize=(6 + n * 0.9 + 2.3, 5 + (n - 1) * 3.5),
+        gridspec_kw={"width_ratios": [10, 0.6]}, squeeze=False,
+    )
+
+    for row, x_col in enumerate(x_cols):
+        ax, cb_ax = axes[row]
+        cond = SCORE_CONDITION_MAP.get(x_col, x_col)
+        label = labels.get(cond, cond)
+        if row == n - 1:
+            ax.set_xlabel(xlabel if xlabel is not None else "Zero-shot score")
+
+        sub = sub_ds.dropna(subset=[x_col, "DMS_score"])
+        x, y = sub[x_col].to_numpy(), sub["DMS_score"].to_numpy()
+        if len(x) < 2:  # need at least two points to bin / correlate
+            cb_ax.axis("off")
+            ax.text(0.5, 0.5, "insufficient data", ha="center", va="center", transform=ax.transAxes)
+            continue
+        hb = ax.hexbin(x, y, gridsize=gridsize, mincnt=1, bins="log", cmap=_condition_cmap(cond),
+                        linewidths=0, rasterized=True)
+        cb = fig.colorbar(hb, cax=cb_ax)
+        cb.set_label(f"log₁₀ count – {label}", fontsize=18)
+        rho, _ = stats.spearmanr(x, y)
+        ax.annotate(
+            f"ρ = {rho:.2f}",
+            xy=(0.05, 0.92), xycoords="axes fraction", va="top",
+            fontsize=plt.rcParams["font.size"] * 1.5,
+            bbox={"boxstyle": "round,pad=0.3", "fc": "white", "alpha": 0.7, "lw": 0},
+        )
+
+    fig.supylabel(ylabel if ylabel is not None else "Oracle DMS score",
+                   fontsize=plt.rcParams["axes.labelsize"], fontweight=plt.rcParams["axes.labelweight"])
+    fig.suptitle(title if title is not None else dataset_label(dataset))
     fig.tight_layout()
     return fig
 
@@ -212,7 +267,7 @@ def plot_convergence_single(
     ax.xaxis.set_major_locator(plt.MaxNLocator(integer=True))
     ax.set_xlabel(xlabel if xlabel is not None else "Batch")
     ax.set_ylabel(ylabel if ylabel is not None else "Best observed variant")
-    ax.set_title(title if title is not None else f"{dataset.upper()}: BO convergence to best variant")
+    ax.set_title(title if title is not None else dataset_label(dataset))
     ax.legend(loc="lower right", frameon=True)
     fig.tight_layout()
     return fig
@@ -245,7 +300,7 @@ def plot_cumulative_mean_single(
     ax.xaxis.set_major_locator(plt.MaxNLocator(integer=True))
     ax.set_xlabel(xlabel if xlabel is not None else "Batch")
     ax.set_ylabel(ylabel if ylabel is not None else "Cumulative mean fitness")
-    ax.set_title(title if title is not None else f"{dataset.upper()}: cumulative mean fitness")
+    ax.set_title(title if title is not None else dataset_label(dataset))
     ax.legend(loc="lower right", frameon=True)
     fig.tight_layout()
     return fig
@@ -270,7 +325,7 @@ def plot_alpha_single(
     ax.xaxis.set_major_locator(plt.MaxNLocator(integer=True))
     ax.set_xlabel(xlabel if xlabel is not None else "Batch")
     ax.set_ylabel(ylabel if ylabel is not None else "α (prior weight)")
-    ax.set_title(title if title is not None else f"{dataset.upper()}: alpha trajectory")
+    ax.set_title(title if title is not None else f"{dataset_label(dataset)}: alpha trajectory")
     ax.legend(loc="upper right", frameon=True)
     fig.tight_layout()
     return fig
@@ -298,7 +353,7 @@ def _facet_seed_curves(
             _plot_band(ax, iters, means, stds, CONDITION_COLORS[cond], CONDITION_LABELS[cond])
         if ylim_bottom:
             ax.set_ylim(bottom=0)
-        ax.set_title(ds.upper(), fontweight="bold")
+        ax.set_title(dataset_label(ds))
         ax.set_xlabel(xlabel if xlabel is not None else "BO iteration")
         ax.set_ylabel(ylabel)
     _facet_legend(fig, axes, len(datasets), len(conds))
@@ -353,7 +408,7 @@ def plot_final_best_facet(
             order=labels_order, hue="condition_label", palette=palette, legend=False,
             ax=ax, width=0.6,
         )
-        ax.set_title(ds.upper(), fontweight="bold")
+        ax.set_title(dataset_label(ds))
         ax.set_xlabel("")
         ax.set_ylabel(ylabel if col == 0 else "")
         ax.tick_params(axis="x", rotation=45)
@@ -386,7 +441,7 @@ def plot_aucc_facet(
         ax.errorbar(x_pos, means, yerr=sems, fmt="none", color="black", capsize=4, linewidth=1.2)
         ax.set_xticks(x_pos)
         ax.set_xticklabels([CONDITION_LABELS[c] for c in conds], rotation=45, ha="right")
-        ax.set_title(ds.upper(), fontweight="bold")
+        ax.set_title(dataset_label(ds))
         ax.set_ylabel(ylabel if col == 0 else "")
     fig.suptitle(suptitle if suptitle is not None else "Area under convergence curve (AUCC) by condition (mean ± 1 SEM, normalised)")
     fig.tight_layout()
@@ -419,7 +474,7 @@ def plot_topk_fraction(
         ax.set_xticks(x_pos)
         ax.set_xticklabels([CONDITION_LABELS[c] for c in conds], rotation=40, ha="right")
         ax.set_ylim(0, 1.05)
-        ax.set_title(ds.upper(), fontweight="bold")
+        ax.set_title(dataset_label(ds))
         ax.set_ylabel(ylabel)
         ax.legend(loc="upper right")
     for idx in range(len(datasets), len(axes)):
@@ -487,7 +542,7 @@ def plot_score_hexbin_facet(
             continue
         x, y = sub[x_col].to_numpy(), sub["DMS_score"].to_numpy()
         _hexbin_panel(ax, x, y, x_col, xlabel=xlabel, ylabel=ylabel, cmap=cmap)
-        ax.set_title(ds.upper(), fontweight="bold")
+        ax.set_title(dataset_label(ds))
     for idx in range(len(datasets), len(axes)):
         axes[idx].set_visible(False)
     fig.suptitle(suptitle if suptitle is not None else f"{SCORE_LABELS.get(x_col, x_col)} vs oracle DMS score")
