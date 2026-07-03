@@ -145,7 +145,7 @@ def _facet_legend(fig, axes: list, n_panels: int, ncol_used: int, *, side: bool 
             axes[idx].set_visible(False)
         fig.legend(
             handles, labels, title="Condition", loc="center left",
-            bbox_to_anchor=(1.0, 0.5), frameon=True,
+            bbox_to_anchor=(0.86, 0.5), frameon=True,
             fontsize=_FACET_LEGEND_FONTSIZE, title_fontsize=_FACET_LEGEND_TITLE_FONTSIZE,
         )
     elif empty:
