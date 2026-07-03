@@ -125,6 +125,7 @@ def _facet_legend(fig, axes: list, n_panels: int, ncol_used: int, *, side: bool 
         fig.legend(
             handles, labels, title="Condition", loc="center left",
             bbox_to_anchor=(1.0, 0.5), frameon=True,
+            fontsize=14, title_fontsize=16,
         )
     elif empty:
         leg_ax = axes[empty[-1]]
@@ -361,11 +362,16 @@ def plot_alpha_single(
 def _facet_seed_curves(
     df: pd.DataFrame, datasets: list[str], conditions: list[str],
     value_col: str, ylabel: str, suptitle: str, ylim_bottom: bool = False,
-    *, xlabel: str | None = None, legend_right: bool = False,
+    *, xlabel: str | None = None, legend_right: bool = False, shared_axis_labels: bool = False,
 ) -> plt.Figure:
-    """Facet mean +/- std seed curves of ``value_col`` by dataset (one panel each)."""
+    """Facet mean +/- std seed curves of ``value_col`` by dataset (one panel each).
+
+    ``shared_axis_labels`` draws one x/y label for the whole figure (via
+    ``fig.supxlabel``/``supylabel``) instead of repeating it on every panel.
+    """
     fig, axes, _, _ = _facet_grid(len(datasets))
     conds = active_conditions(set(df["condition"]), conditions)
+    xlabel_text = xlabel if xlabel is not None else "BO iteration"
     for idx, ds in enumerate(datasets):
         ax = axes[idx]
         ds_data = df[df["dataset"] == ds]
@@ -376,8 +382,12 @@ def _facet_seed_curves(
         if ylim_bottom:
             ax.set_ylim(bottom=0)
         ax.set_title(dataset_label(ds))
-        ax.set_xlabel(xlabel if xlabel is not None else "BO iteration")
-        ax.set_ylabel(ylabel)
+        if not shared_axis_labels:
+            ax.set_xlabel(xlabel_text)
+            ax.set_ylabel(ylabel)
+    if shared_axis_labels:
+        fig.supxlabel(xlabel_text)
+        fig.supylabel(ylabel)
     _facet_legend(fig, axes, len(datasets), len(conds), side=legend_right)
     fig.suptitle(suptitle)
     fig.tight_layout(rect=(0, 0, 0.85, 0.96) if legend_right else (0, 0, 1, 1))
@@ -393,7 +403,7 @@ def plot_convergence_facet(
         conv_df, datasets, conditions, "best_so_far_norm",
         ylabel if ylabel is not None else "Best so far (normalised)",
         suptitle if suptitle is not None else "BO convergence by dataset (mean ± 1 std across seeds, normalised)",
-        xlabel=xlabel, legend_right=True,
+        xlabel=xlabel, legend_right=True, shared_axis_labels=True,
     )
 
 
@@ -405,6 +415,8 @@ def plot_cumulative_mean_facet(
     """Cumulative mean fitness faceted by dataset (mean +/- SEM across seeds, normalised)."""
     fig, axes, _, _ = _facet_grid(len(datasets))
     conds = active_conditions(set(conv_df["condition"]), conditions)
+    xlabel_text = xlabel if xlabel is not None else "BO iteration"
+    ylabel_text = ylabel if ylabel is not None else "Cumulative mean fitness"
     for idx, ds in enumerate(datasets):
         ax = axes[idx]
         ds_data = conv_df[conv_df["dataset"] == ds]
@@ -420,8 +432,8 @@ def plot_cumulative_mean_facet(
             means, sems = np.asarray(means), np.asarray(sems)
             _plot_band(ax, iters, means, sems, CONDITION_COLORS[cond], CONDITION_LABELS[cond])
         ax.set_title(dataset_label(ds))
-        ax.set_xlabel(xlabel if xlabel is not None else "BO iteration")
-        ax.set_ylabel(ylabel if ylabel is not None else "Cumulative mean fitness")
+    fig.supxlabel(xlabel_text)
+    fig.supylabel(ylabel_text)
     _facet_legend(fig, axes, len(datasets), len(conds), side=True)
     fig.suptitle(
         suptitle if suptitle is not None
