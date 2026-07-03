@@ -105,6 +105,27 @@ def _hexbin_panel(
     )
 
 
+# A 3x3 facet grid is a ~15x12in canvas -- more than double the ~7x5.5in single-panel
+# figures (e.g. plot_benefit_vs_informativeness). Matching those figures' point sizes
+# renders proportionally tiny once such a large canvas is scaled down for viewing, so
+# "big" facet text (panel titles, shared axis labels, suptitle, legend) is set well
+# above the single-panel sizes to read at a comparable size on screen.
+_FACET_TITLE_FONTSIZE = 22
+_FACET_TICK_FONTSIZE = 20
+_FACET_AXIS_LABEL_FONTSIZE = 34
+_FACET_SUPTITLE_FONTSIZE = 26
+_FACET_LEGEND_FONTSIZE = 26
+_FACET_LEGEND_TITLE_FONTSIZE = 30
+
+
+def _facet_axis_labels(fig, xlabel: str, ylabel: str) -> None:
+    """Draw one shared, large, bold x/y label for the whole figure (``fig.supxlabel``/
+    ``supylabel`` don't inherit the ``axes.labelsize``/``axes.labelweight`` rcParams
+    used by per-axis labels elsewhere, so the size is set explicitly)."""
+    fig.supxlabel(xlabel, fontsize=_FACET_AXIS_LABEL_FONTSIZE, fontweight="bold")
+    fig.supylabel(ylabel, fontsize=_FACET_AXIS_LABEL_FONTSIZE, fontweight="bold")
+
+
 def _facet_legend(fig, axes: list, n_panels: int, ncol_used: int, *, side: bool = False) -> None:
     """Place a shared condition legend.
 
@@ -125,7 +146,7 @@ def _facet_legend(fig, axes: list, n_panels: int, ncol_used: int, *, side: bool 
         fig.legend(
             handles, labels, title="Condition", loc="center left",
             bbox_to_anchor=(1.0, 0.5), frameon=True,
-            fontsize=14, title_fontsize=16,
+            fontsize=_FACET_LEGEND_FONTSIZE, title_fontsize=_FACET_LEGEND_TITLE_FONTSIZE,
         )
     elif empty:
         leg_ax = axes[empty[-1]]
@@ -381,15 +402,17 @@ def _facet_seed_curves(
             _plot_band(ax, iters, means, stds, CONDITION_COLORS[cond], CONDITION_LABELS[cond])
         if ylim_bottom:
             ax.set_ylim(bottom=0)
-        ax.set_title(dataset_label(ds))
-        if not shared_axis_labels:
+        if shared_axis_labels:
+            ax.set_title(dataset_label(ds), fontsize=_FACET_TITLE_FONTSIZE, fontweight="bold")
+            ax.tick_params(axis="both", labelsize=_FACET_TICK_FONTSIZE)
+        else:
+            ax.set_title(dataset_label(ds))
             ax.set_xlabel(xlabel_text)
             ax.set_ylabel(ylabel)
     if shared_axis_labels:
-        fig.supxlabel(xlabel_text)
-        fig.supylabel(ylabel)
+        _facet_axis_labels(fig, xlabel_text, ylabel)
     _facet_legend(fig, axes, len(datasets), len(conds), side=legend_right)
-    fig.suptitle(suptitle)
+    fig.suptitle(suptitle, fontsize=_FACET_SUPTITLE_FONTSIZE if shared_axis_labels else None)
     fig.tight_layout(rect=(0, 0, 0.85, 0.96) if legend_right else (0, 0, 1, 1))
     return fig
 
@@ -431,13 +454,14 @@ def plot_cumulative_mean_facet(
                 sems.append(np.std(vals) / np.sqrt(len(vals)) if len(vals) > 1 else 0.0)
             means, sems = np.asarray(means), np.asarray(sems)
             _plot_band(ax, iters, means, sems, CONDITION_COLORS[cond], CONDITION_LABELS[cond])
-        ax.set_title(dataset_label(ds))
-    fig.supxlabel(xlabel_text)
-    fig.supylabel(ylabel_text)
+        ax.set_title(dataset_label(ds), fontsize=_FACET_TITLE_FONTSIZE, fontweight="bold")
+        ax.tick_params(axis="both", labelsize=_FACET_TICK_FONTSIZE)
+    _facet_axis_labels(fig, xlabel_text, ylabel_text)
     _facet_legend(fig, axes, len(datasets), len(conds), side=True)
     fig.suptitle(
         suptitle if suptitle is not None
-        else "Cumulative-mean fitness by dataset (mean ± 1 SEM across seeds, normalised)"
+        else "Cumulative-mean fitness by dataset (mean ± 1 SEM across seeds, normalised)",
+        fontsize=_FACET_SUPTITLE_FONTSIZE,
     )
     fig.tight_layout(rect=(0, 0, 0.85, 0.96))
     return fig
