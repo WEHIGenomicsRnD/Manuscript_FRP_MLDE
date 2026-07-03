@@ -29,8 +29,18 @@ OUTPUT_DIR = NOTEBOOK_DIR / "output"
 # Datasets and conditions
 # --------------------------------------------------------------------------- #
 
-#: The five ProteinGym datasets used in the analysis.
-DATASETS: list[str] = ["grb2", "mthr", "oxda", "phot", "rask"]
+#: The nine ProteinGym datasets used in the analysis.
+DATASETS: list[str] = [
+    "a4d664",
+    "f7ybw8",
+    "cbs",
+    "ccr5",
+    "msh2",
+    "grb2",
+    "ncap",
+    "rask",
+    "phot",
+]
 
 #: Representative dataset highlighted in single-protein (main-figure) panels.
 EXAMPLE_DATASET: str = "phot"

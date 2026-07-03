@@ -48,16 +48,30 @@ SOURCE_REPO = Path(
 REPO_ROOT = Path(__file__).resolve().parents[3]
 DEST_DATA_DIR = REPO_ROOT / "data" / "priors_mean"
 
-#: The five ProteinGym datasets used in the analysis.
-DATASETS: list[str] = ["grb2", "mthr", "oxda", "phot", "rask"]
+#: The nine ProteinGym datasets used in the analysis.
+DATASETS: list[str] = [
+    "a4d664",
+    "f7ybw8",
+    "cbs",
+    "ccr5",
+    "msh2",
+    "grb2",
+    "ncap",
+    "rask",
+    "phot",
+]
 
 #: Short dataset key -> ProteinGym directory name (holds ``oracle.csv.gz``).
 DATASET_PATH_MAP: dict[str, str] = {
+    "a4d664": "A4D664_9INFA_Soh_2019",
+    "f7ybw8": "F7YBW8_MESOW_Aakre_2015",
+    "cbs": "CBS_HUMAN_Sun_2020",
+    "ccr5": "CCR5_HUMAN_Gill_2023",
+    "msh2": "MSH2_HUMAN_Jia_2020",
     "grb2": "GRB2_HUMAN_Faure_2021",
-    "mthr": "MTHR_HUMAN_Weile_2021",
-    "oxda": "OXDA_RHOTO_Vanella_2023",
-    "phot": "PHOT_CHLRE_Chen_2023",
+    "ncap": "NCAP_I34A1_Doud_2015",
     "rask": "RASK_HUMAN_Weng_2022_abundance",
+    "phot": "PHOT_CHLRE_Chen_2023",
 }
 
 #: BO result files copied verbatim (drive convergence / alpha / AUCC figures).
