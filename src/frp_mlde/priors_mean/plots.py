@@ -322,7 +322,7 @@ def plot_cumulative_mean_single(
     *, title: str | None = None, xlabel: str | None = None, ylabel: str | None = None,
     condition_labels: dict[str, str] | None = None,
 ) -> plt.Figure:
-    """Cumulative mean fitness (mean +/- SEM across seeds, normalised) for one dataset."""
+    """Cumulative mean fitness (mean +/- std across seeds, normalised) for one dataset."""
     labels = condition_labels or CONDITION_LABELS
     ds_data = conv_df[conv_df["dataset"] == dataset]
     conds = active_conditions(set(ds_data["condition"]), conditions)
@@ -332,15 +332,15 @@ def plot_cumulative_mean_single(
     fig, ax = plt.subplots(figsize=(7, 5))
     for cond in conds:
         seed_means = _cumulative_seed_means(ds_data[ds_data["condition"] == cond], iters, lo, hi)
-        means, sems = [], []
+        means, stds = [], []
         for it in iters:
             vals = [c[it] for c in seed_means.values() if it in c]
             means.append(np.mean(vals) if vals else np.nan)
-            sems.append(np.std(vals) / np.sqrt(len(vals)) if len(vals) > 1 else 0.0)
-        means, sems = np.asarray(means), np.asarray(sems)
+            stds.append(np.std(vals) if len(vals) > 1 else 0.0)
+        means, stds = np.asarray(means), np.asarray(stds)
         ax.plot(iters, means, color=CONDITION_COLORS[cond], label=labels[cond],
                 linewidth=1.8, marker="o", markersize=4)
-        ax.fill_between(iters, means - sems, means + sems, color=CONDITION_COLORS[cond], alpha=0.15)
+        ax.fill_between(iters, means - stds, means + stds, color=CONDITION_COLORS[cond], alpha=0.15)
     ax.xaxis.set_major_locator(plt.MaxNLocator(integer=True))
     ax.set_xlabel(xlabel if xlabel is not None else "Batch")
     ax.set_ylabel(ylabel if ylabel is not None else "Cumulative mean fitness")
@@ -435,7 +435,7 @@ def plot_cumulative_mean_facet(
     min_map, max_map,
     *, suptitle: str | None = None, xlabel: str | None = None, ylabel: str | None = None,
 ) -> plt.Figure:
-    """Cumulative mean fitness faceted by dataset (mean +/- SEM across seeds, normalised)."""
+    """Cumulative mean fitness faceted by dataset (mean +/- std across seeds, normalised)."""
     fig, axes, _, _ = _facet_grid(len(datasets))
     conds = active_conditions(set(conv_df["condition"]), conditions)
     xlabel_text = xlabel if xlabel is not None else "BO iteration"
@@ -447,20 +447,20 @@ def plot_cumulative_mean_facet(
         lo, hi = min_map.get(ds, 0.0), max_map.get(ds, 1.0)
         for cond in conds:
             seed_means = _cumulative_seed_means(ds_data[ds_data["condition"] == cond], iters, lo, hi)
-            means, sems = [], []
+            means, stds = [], []
             for it in iters:
                 vals = [c[it] for c in seed_means.values() if it in c]
                 means.append(np.mean(vals) if vals else np.nan)
-                sems.append(np.std(vals) / np.sqrt(len(vals)) if len(vals) > 1 else 0.0)
-            means, sems = np.asarray(means), np.asarray(sems)
-            _plot_band(ax, iters, means, sems, CONDITION_COLORS[cond], CONDITION_LABELS[cond])
+                stds.append(np.std(vals) if len(vals) > 1 else 0.0)
+            means, stds = np.asarray(means), np.asarray(stds)
+            _plot_band(ax, iters, means, stds, CONDITION_COLORS[cond], CONDITION_LABELS[cond])
         ax.set_title(dataset_label(ds), fontsize=_FACET_TITLE_FONTSIZE, fontweight="bold")
         ax.tick_params(axis="both", labelsize=_FACET_TICK_FONTSIZE)
     _facet_axis_labels(fig, xlabel_text, ylabel_text)
     _facet_legend(fig, axes, len(datasets), len(conds), side=True)
     fig.suptitle(
         suptitle if suptitle is not None
-        else "Cumulative-mean fitness by dataset (mean ± 1 SEM across seeds, normalised)",
+        else "Cumulative-mean fitness by dataset (mean ± 1 std across seeds, normalised)",
         fontsize=_FACET_SUPTITLE_FONTSIZE,
     )
     fig.tight_layout(rect=(0, 0, 0.85, 0.96))
