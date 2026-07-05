@@ -12,6 +12,7 @@ import numpy as np
 import pandas as pd
 import seaborn as sns
 from matplotlib.colors import LinearSegmentedColormap
+from matplotlib.lines import Line2D
 from matplotlib.patches import Patch
 from scipy import stats
 
@@ -65,9 +66,11 @@ def _cumulative_seed_means(
     }
 
 
-def _plot_band(ax, x, means, spread, color, label) -> None:
+def _plot_band(
+    ax, x, means, spread, color, label, *, marker: str | None = None, markersize: float = 4
+) -> None:
     """Plot a mean line with a ±spread shaded band."""
-    ax.plot(x, means, color=color, label=label, linewidth=1.8)
+    ax.plot(x, means, color=color, label=label, linewidth=1.8, marker=marker, markersize=markersize)
     ax.fill_between(x, means - spread, means + spread, color=color, alpha=0.15)
 
 
@@ -102,24 +105,60 @@ def _hexbin_panel(
     )
 
 
-def _facet_legend(fig, axes: list, n_panels: int, ncol_used: int) -> None:
-    """Place a shared condition legend in the first empty panel, else below the figure."""
+# A 3x3 facet grid is a ~15x12in canvas -- more than double the ~7x5.5in single-panel
+# figures (e.g. plot_benefit_vs_informativeness). Matching those figures' point sizes
+# renders proportionally tiny once such a large canvas is scaled down for viewing, so
+# "big" facet text (panel titles, shared axis labels, suptitle, legend) is set well
+# above the single-panel sizes to read at a comparable size on screen.
+_FACET_TITLE_FONTSIZE = 22
+_FACET_TICK_FONTSIZE = 20
+_FACET_AXIS_LABEL_FONTSIZE = 34
+_FACET_SUPTITLE_FONTSIZE = 26
+_FACET_LEGEND_FONTSIZE = 26
+_FACET_LEGEND_TITLE_FONTSIZE = 30
+
+
+def _facet_axis_labels(fig, xlabel: str, ylabel: str) -> None:
+    """Draw one shared, large, bold x/y label for the whole figure (``fig.supxlabel``/
+    ``supylabel`` don't inherit the ``axes.labelsize``/``axes.labelweight`` rcParams
+    used by per-axis labels elsewhere, so the size is set explicitly)."""
+    fig.supxlabel(xlabel, fontsize=_FACET_AXIS_LABEL_FONTSIZE, fontweight="bold")
+    fig.supylabel(ylabel, fontsize=_FACET_AXIS_LABEL_FONTSIZE, fontweight="bold")
+
+
+def _facet_legend(fig, axes: list, n_panels: int, ncol_used: int, *, side: bool = False) -> None:
+    """Place a shared condition legend.
+
+    ``side=True`` puts it outside the grid, vertically centred on the figure's right
+    edge (matching the single-legend layout of ``plot_benefit_vs_informativeness``);
+    otherwise it goes in the first empty facet panel, or centred below the figure if
+    there is no empty panel.
+    """
     handles, labels = axes[0].get_legend_handles_labels()
     empty = list(range(n_panels, len(axes)))
-    if empty and handles:
+    if not handles:
+        for idx in empty:
+            axes[idx].set_visible(False)
+        return
+    if side:
+        for idx in empty:
+            axes[idx].set_visible(False)
+        fig.legend(
+            handles, labels, title="Condition", loc="center left",
+            bbox_to_anchor=(0.86, 0.5), frameon=True,
+            fontsize=_FACET_LEGEND_FONTSIZE, title_fontsize=_FACET_LEGEND_TITLE_FONTSIZE,
+        )
+    elif empty:
         leg_ax = axes[empty[-1]]
         leg_ax.axis("off")
         leg_ax.legend(handles, labels, title="Condition", loc="center", frameon=True)
         for idx in empty[:-1]:
             axes[idx].set_visible(False)
     else:
-        for idx in empty:
-            axes[idx].set_visible(False)
-        if handles:
-            fig.legend(
-                handles, labels, title="Condition", loc="lower center",
-                bbox_to_anchor=(0.5, -0.02), ncol=min(3, ncol_used),
-            )
+        fig.legend(
+            handles, labels, title="Condition", loc="lower center",
+            bbox_to_anchor=(0.5, -0.02), ncol=min(3, ncol_used),
+        )
 
 
 # --------------------------------------------------------------------------- #
@@ -204,17 +243,30 @@ def plot_score_comparison_rows(
     sub_ds = scores_df[scores_df["dataset"] == dataset]
     n = len(x_cols)
 
+    fig_width = 6 + n * 0.9 + 2.3
     fig, axes = plt.subplots(
-        n, 2, figsize=(6 + n * 0.9 + 2.3, 5 + (n - 1) * 3.5),
+        n, 2, figsize=(fig_width, 5 + (n - 1) * 3.5),
         gridspec_kw={"width_ratios": [10, 0.6]}, squeeze=False,
     )
+
+    # This panel's canvas is wider than the single-protein plots (7 in reference, e.g.
+    # plot_convergence_single), so fonts at the shared rcParams size render visually
+    # smaller once both are scaled to a common width for manuscript assembly. Scale
+    # label/tick fonts up by the same factor to keep apparent text size consistent.
+    label_scale = fig_width / 7.0
+    label_fontsize = plt.rcParams["axes.labelsize"] * label_scale
+    tick_fontsize = plt.rcParams["xtick.labelsize"] * label_scale
 
     for row, x_col in enumerate(x_cols):
         ax, cb_ax = axes[row]
         cond = SCORE_CONDITION_MAP.get(x_col, x_col)
         label = labels.get(cond, cond)
+        ax.tick_params(axis="both", labelsize=tick_fontsize)
         if row == n - 1:
-            ax.set_xlabel(xlabel if xlabel is not None else "Zero-shot score")
+            ax.set_xlabel(
+                xlabel if xlabel is not None else "Zero-shot score",
+                fontsize=label_fontsize, fontweight=plt.rcParams["axes.labelweight"],
+            )
 
         sub = sub_ds.dropna(subset=[x_col, "DMS_score"])
         x, y = sub[x_col].to_numpy(), sub["DMS_score"].to_numpy()
@@ -235,7 +287,7 @@ def plot_score_comparison_rows(
         )
 
     fig.supylabel(ylabel if ylabel is not None else "Oracle DMS score",
-                   fontsize=plt.rcParams["axes.labelsize"], fontweight=plt.rcParams["axes.labelweight"])
+                   fontsize=label_fontsize, fontweight=plt.rcParams["axes.labelweight"])
     fig.suptitle(title if title is not None else dataset_label(dataset))
     fig.tight_layout()
     return fig
@@ -255,7 +307,7 @@ def plot_convergence_single(
     fig, ax = plt.subplots(figsize=(7, 5))
     for cond in conds:
         means, stds = _seed_mean_std(ds_data[ds_data["condition"] == cond], iters, "best_so_far_norm")
-        _plot_band(ax, iters, means, stds, CONDITION_COLORS[cond], labels[cond])
+        _plot_band(ax, iters, means, stds, CONDITION_COLORS[cond], labels[cond], marker="o", markersize=4)
     ax.xaxis.set_major_locator(plt.MaxNLocator(integer=True))
     ax.set_xlabel(xlabel if xlabel is not None else "Batch")
     ax.set_ylabel(ylabel if ylabel is not None else "Best observed variant")
@@ -270,7 +322,7 @@ def plot_cumulative_mean_single(
     *, title: str | None = None, xlabel: str | None = None, ylabel: str | None = None,
     condition_labels: dict[str, str] | None = None,
 ) -> plt.Figure:
-    """Cumulative mean fitness (mean +/- SEM across seeds, normalised) for one dataset."""
+    """Cumulative mean fitness (mean +/- std across seeds, normalised) for one dataset."""
     labels = condition_labels or CONDITION_LABELS
     ds_data = conv_df[conv_df["dataset"] == dataset]
     conds = active_conditions(set(ds_data["condition"]), conditions)
@@ -280,15 +332,15 @@ def plot_cumulative_mean_single(
     fig, ax = plt.subplots(figsize=(7, 5))
     for cond in conds:
         seed_means = _cumulative_seed_means(ds_data[ds_data["condition"] == cond], iters, lo, hi)
-        means, sems = [], []
+        means, stds = [], []
         for it in iters:
             vals = [c[it] for c in seed_means.values() if it in c]
             means.append(np.mean(vals) if vals else np.nan)
-            sems.append(np.std(vals) / np.sqrt(len(vals)) if len(vals) > 1 else 0.0)
-        means, sems = np.asarray(means), np.asarray(sems)
+            stds.append(np.std(vals) if len(vals) > 1 else 0.0)
+        means, stds = np.asarray(means), np.asarray(stds)
         ax.plot(iters, means, color=CONDITION_COLORS[cond], label=labels[cond],
                 linewidth=1.8, marker="o", markersize=4)
-        ax.fill_between(iters, means - sems, means + sems, color=CONDITION_COLORS[cond], alpha=0.15)
+        ax.fill_between(iters, means - stds, means + stds, color=CONDITION_COLORS[cond], alpha=0.15)
     ax.xaxis.set_major_locator(plt.MaxNLocator(integer=True))
     ax.set_xlabel(xlabel if xlabel is not None else "Batch")
     ax.set_ylabel(ylabel if ylabel is not None else "Cumulative mean fitness")
@@ -312,7 +364,7 @@ def plot_alpha_single(
     fig, ax = plt.subplots(figsize=(7, 5))
     for cond in conds:
         means, stds = _seed_mean_std(ds_data[ds_data["condition"] == cond], iters, "alpha")
-        _plot_band(ax, iters, means, stds, CONDITION_COLORS[cond], labels[cond])
+        _plot_band(ax, iters, means, stds, CONDITION_COLORS[cond], labels[cond], marker="o", markersize=4)
     ax.set_ylim(bottom=0)
     ax.xaxis.set_major_locator(plt.MaxNLocator(integer=True))
     ax.set_xlabel(xlabel if xlabel is not None else "Batch")
@@ -331,11 +383,16 @@ def plot_alpha_single(
 def _facet_seed_curves(
     df: pd.DataFrame, datasets: list[str], conditions: list[str],
     value_col: str, ylabel: str, suptitle: str, ylim_bottom: bool = False,
-    *, xlabel: str | None = None,
+    *, xlabel: str | None = None, legend_right: bool = False, shared_axis_labels: bool = False,
 ) -> plt.Figure:
-    """Facet mean +/- std seed curves of ``value_col`` by dataset (one panel each)."""
+    """Facet mean +/- std seed curves of ``value_col`` by dataset (one panel each).
+
+    ``shared_axis_labels`` draws one x/y label for the whole figure (via
+    ``fig.supxlabel``/``supylabel``) instead of repeating it on every panel.
+    """
     fig, axes, _, _ = _facet_grid(len(datasets))
     conds = active_conditions(set(df["condition"]), conditions)
+    xlabel_text = xlabel if xlabel is not None else "BO iteration"
     for idx, ds in enumerate(datasets):
         ax = axes[idx]
         ds_data = df[df["dataset"] == ds]
@@ -345,12 +402,18 @@ def _facet_seed_curves(
             _plot_band(ax, iters, means, stds, CONDITION_COLORS[cond], CONDITION_LABELS[cond])
         if ylim_bottom:
             ax.set_ylim(bottom=0)
-        ax.set_title(dataset_label(ds))
-        ax.set_xlabel(xlabel if xlabel is not None else "BO iteration")
-        ax.set_ylabel(ylabel)
-    _facet_legend(fig, axes, len(datasets), len(conds))
-    fig.suptitle(suptitle)
-    fig.tight_layout()
+        if shared_axis_labels:
+            ax.set_title(dataset_label(ds), fontsize=_FACET_TITLE_FONTSIZE, fontweight="bold")
+            ax.tick_params(axis="both", labelsize=_FACET_TICK_FONTSIZE)
+        else:
+            ax.set_title(dataset_label(ds))
+            ax.set_xlabel(xlabel_text)
+            ax.set_ylabel(ylabel)
+    if shared_axis_labels:
+        _facet_axis_labels(fig, xlabel_text, ylabel)
+    _facet_legend(fig, axes, len(datasets), len(conds), side=legend_right)
+    fig.suptitle(suptitle, fontsize=_FACET_SUPTITLE_FONTSIZE if shared_axis_labels else None)
+    fig.tight_layout(rect=(0, 0, 0.85, 0.96) if legend_right else (0, 0, 1, 1))
     return fig
 
 
@@ -363,8 +426,45 @@ def plot_convergence_facet(
         conv_df, datasets, conditions, "best_so_far_norm",
         ylabel if ylabel is not None else "Best so far (normalised)",
         suptitle if suptitle is not None else "BO convergence by dataset (mean ± 1 std across seeds, normalised)",
-        xlabel=xlabel,
+        xlabel=xlabel, legend_right=True, shared_axis_labels=True,
     )
+
+
+def plot_cumulative_mean_facet(
+    conv_df: pd.DataFrame, datasets: list[str], conditions: list[str],
+    min_map, max_map,
+    *, suptitle: str | None = None, xlabel: str | None = None, ylabel: str | None = None,
+) -> plt.Figure:
+    """Cumulative mean fitness faceted by dataset (mean +/- std across seeds, normalised)."""
+    fig, axes, _, _ = _facet_grid(len(datasets))
+    conds = active_conditions(set(conv_df["condition"]), conditions)
+    xlabel_text = xlabel if xlabel is not None else "BO iteration"
+    ylabel_text = ylabel if ylabel is not None else "Cumulative mean fitness"
+    for idx, ds in enumerate(datasets):
+        ax = axes[idx]
+        ds_data = conv_df[conv_df["dataset"] == ds]
+        iters = sorted(ds_data["iteration"].unique())
+        lo, hi = min_map.get(ds, 0.0), max_map.get(ds, 1.0)
+        for cond in conds:
+            seed_means = _cumulative_seed_means(ds_data[ds_data["condition"] == cond], iters, lo, hi)
+            means, stds = [], []
+            for it in iters:
+                vals = [c[it] for c in seed_means.values() if it in c]
+                means.append(np.mean(vals) if vals else np.nan)
+                stds.append(np.std(vals) if len(vals) > 1 else 0.0)
+            means, stds = np.asarray(means), np.asarray(stds)
+            _plot_band(ax, iters, means, stds, CONDITION_COLORS[cond], CONDITION_LABELS[cond])
+        ax.set_title(dataset_label(ds), fontsize=_FACET_TITLE_FONTSIZE, fontweight="bold")
+        ax.tick_params(axis="both", labelsize=_FACET_TICK_FONTSIZE)
+    _facet_axis_labels(fig, xlabel_text, ylabel_text)
+    _facet_legend(fig, axes, len(datasets), len(conds), side=True)
+    fig.suptitle(
+        suptitle if suptitle is not None
+        else "Cumulative-mean fitness by dataset (mean ± 1 std across seeds, normalised)",
+        fontsize=_FACET_SUPTITLE_FONTSIZE,
+    )
+    fig.tight_layout(rect=(0, 0, 0.85, 0.96))
+    return fig
 
 
 def plot_alpha_facet(
@@ -539,4 +639,115 @@ def plot_score_hexbin_facet(
         axes[idx].set_visible(False)
     fig.suptitle(suptitle if suptitle is not None else f"{SCORE_LABELS.get(x_col, x_col)} vs oracle DMS score")
     fig.tight_layout()
+    return fig
+
+
+# --------------------------------------------------------------------------- #
+# Benefit vs informativeness (cross-dataset summary panel)
+# --------------------------------------------------------------------------- #
+
+#: Distinct markers cycled over datasets in the benefit-vs-informativeness scatter.
+_DATASET_MARKERS: tuple[str, ...] = ("o", "s", "^", "D", "v", "P", "X", "*")
+
+
+def plot_benefit_vs_informativeness(
+    cell_summary: pd.DataFrame,
+    *,
+    conditions: list[str] | None = None,
+    condition_labels: dict[str, str] | None = None,
+    xlabel: str = "Prior informativeness (ρ)",
+    ylabel: str = "Regret reduction vs. no prior",
+    title: str | None = None,
+    annotate_cells: bool = False,
+    show_dataset_shapes: bool = True,
+    legend_fontsize: float | str | None = None,
+    legend_title_fontsize: float | str | None = None,
+) -> plt.Figure:
+    """Single-panel summary: BO benefit vs. prior informativeness across cells.
+
+    Each point is one (dataset × condition) cell from
+    :func:`~frp_mlde.priors_mean.stats.regret_reduction_summary`: x = Spearman ρ of the
+    prior with oracle DMS, y = mean fractional regret reduction vs. ``no_prior``
+    (± 1 SEM). Colour encodes the prior condition (shared ``CONDITION_COLORS``).
+    Scrambled controls sit at ρ ≈ 0 and the oracle at ρ = 1, anchoring the
+    informativeness axis. A dashed line at y = 0 marks parity with ``no_prior``.
+
+    ``conditions`` restricts (and orders the legend of) which prior conditions are shown.
+    ``condition_labels`` overrides the legend labels (e.g. ``MAIN_CONDITION_LABELS`` to
+    show "pMMS" for the raw score). No title is drawn unless ``title`` is given.
+
+    ``show_dataset_shapes`` toggles whether marker shape also encodes the dataset (with
+    a second "Dataset" legend); when ``False`` every point uses the same marker and only
+    the "Prior" (colour) legend is drawn. ``legend_fontsize``/``legend_title_fontsize``
+    set the legend entry/title font size (e.g. shrink for a crowded supplement figure
+    with many datasets).
+    """
+    labels = condition_labels if condition_labels is not None else CONDITION_LABELS
+    fig = plt.figure(figsize=(7, 5.5))
+    # Fixed axes rect (rather than tight_layout) so the plot window is pixel-identical
+    # between the main (one legend) and supplement (two legends) variants -- tight_layout
+    # would otherwise resize the axes to fit whatever legend content is present.
+    ax = fig.add_axes((0.11, 0.11, 0.6, 0.86))
+    if cell_summary.empty:
+        ax.text(0.5, 0.5, "no data", ha="center", va="center", transform=ax.transAxes)
+        return fig
+
+    df = cell_summary.dropna(subset=["spearman", "benefit_mean"]).copy()
+    if conditions is not None:
+        df = df[df["condition"].isin(conditions)]
+    if df.empty:
+        ax.text(0.5, 0.5, "no data", ha="center", va="center", transform=ax.transAxes)
+        return fig
+    datasets = sorted(df["dataset"].unique())
+    if show_dataset_shapes:
+        marker_map = {ds: _DATASET_MARKERS[i % len(_DATASET_MARKERS)] for i, ds in enumerate(datasets)}
+    else:
+        marker_map = dict.fromkeys(datasets, "o")
+
+    ax.axhline(0.0, ls="--", color="0.5", lw=1.2, zorder=1)
+
+    for _, row in df.iterrows():
+        ax.errorbar(
+            row["spearman"], row["benefit_mean"], yerr=row["benefit_sem"],
+            fmt=marker_map[row["dataset"]], ms=9,
+            color=CONDITION_COLORS.get(row["condition"], "0.4"),
+            ecolor="0.6", elinewidth=1, capsize=3,
+            markeredgecolor="0.2", markeredgewidth=0.5, zorder=3,
+        )
+        if annotate_cells:
+            ax.annotate(
+                dataset_label(row["dataset"]), (row["spearman"], row["benefit_mean"]),
+                textcoords="offset points", xytext=(6, 4), fontsize="x-small", color="0.4",
+            )
+
+    ax.set_xlabel(xlabel)
+    ax.set_ylabel(ylabel)
+    if title is not None:
+        ax.set_title(title)
+
+    # Prior (colour) legend, plus dataset (marker) legend when shapes are shown.
+    conds = active_conditions(set(df["condition"]))
+    cond_handles = [
+        Patch(facecolor=CONDITION_COLORS[c], label=labels.get(c, c)) for c in conds
+    ]
+    legend_kwargs = {"fontsize": legend_fontsize, "title_fontsize": legend_title_fontsize}
+    if show_dataset_shapes:
+        leg1 = ax.legend(
+            handles=cond_handles, title="Prior", loc="upper left", bbox_to_anchor=(1.01, 1.0),
+            frameon=True, **legend_kwargs,
+        )
+        ax.add_artist(leg1)
+        ds_handles = [
+            Line2D([], [], marker=marker_map[ds], color="0.3", ls="none", ms=8, label=dataset_label(ds))
+            for ds in datasets
+        ]
+        ax.legend(
+            handles=ds_handles, title="Dataset", loc="lower left", bbox_to_anchor=(1.01, 0.0),
+            frameon=True, **legend_kwargs,
+        )
+    else:
+        ax.legend(
+            handles=cond_handles, title="Prior", loc="upper left", bbox_to_anchor=(1.01, 1.0),
+            frameon=True, **legend_kwargs,
+        )
     return fig

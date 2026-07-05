@@ -18,8 +18,12 @@ Origin: the `nextflow_bo/` and `nextflow_precompute/` pipelines.
 
 ## Datasets (rows in slim score table)
 
+- `a4d664` (A4D664_9INFA_Soh_2019): 14,421 variants
+- `f7ybw8` (F7YBW8_MESOW_Aakre_2015): 9,192 variants
+- `cbs` (CBS_HUMAN_Sun_2020): 7,217 variants
+- `ccr5` (CCR5_HUMAN_Gill_2023): 6,137 variants
+- `msh2` (MSH2_HUMAN_Jia_2020): 16,749 variants
 - `grb2` (GRB2_HUMAN_Faure_2021): 63,366 variants
-- `mthr` (MTHR_HUMAN_Weile_2021): 12,464 variants
-- `oxda` (OXDA_RHOTO_Vanella_2023): 6,387 variants
-- `phot` (PHOT_CHLRE_Chen_2023): 167,529 variants
+- `ncap` (NCAP_I34A1_Doud_2015): 9,462 variants
 - `rask` (RASK_HUMAN_Weng_2022_abundance): 26,012 variants
+- `phot` (PHOT_CHLRE_Chen_2023): 167,529 variants
