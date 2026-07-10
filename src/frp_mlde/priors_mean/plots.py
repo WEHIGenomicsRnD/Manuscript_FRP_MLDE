@@ -25,19 +25,17 @@ from frp_mlde.priors_mean.config import (
     dataset_label,
 )
 from frp_mlde.priors_mean.data import _cumulative_mean_curve, _normalise
+from frp_mlde.visualization.facets import (
+    facet_axis_labels,
+    facet_grid,
+    facet_panel_ticks,
+    facet_panel_title,
+    facet_side_legend,
+)
 
 # --------------------------------------------------------------------------- #
 # Shared helpers
 # --------------------------------------------------------------------------- #
-
-
-def _facet_grid(n_panels: int, n_cols: int = 3, panel: tuple[float, float] = (5, 4)):
-    """Create a faceted figure/axes grid flattened to a 1-D list of axes."""
-    n_rows = (n_panels + n_cols - 1) // n_cols
-    fig, axes = plt.subplots(
-        n_rows, n_cols, figsize=(panel[0] * n_cols, panel[1] * n_rows), squeeze=False
-    )
-    return fig, axes.ravel().tolist(), n_rows, n_cols
 
 
 def _seed_mean_std(
@@ -126,14 +124,6 @@ _FACET_LEGEND_FONTSIZE = 34
 _FACET_LEGEND_TITLE_FONTSIZE = 39
 
 
-def _facet_axis_labels(fig, xlabel: str, ylabel: str) -> None:
-    """Draw one shared, large, bold x/y label for the whole figure (``fig.supxlabel``/
-    ``supylabel`` don't inherit the ``axes.labelsize``/``axes.labelweight`` rcParams
-    used by per-axis labels elsewhere, so the size is set explicitly)."""
-    fig.supxlabel(xlabel, fontsize=_FACET_AXIS_LABEL_FONTSIZE, fontweight="bold")
-    fig.supylabel(ylabel, fontsize=_FACET_AXIS_LABEL_FONTSIZE, fontweight="bold")
-
-
 def _facet_legend(fig, axes: list, n_panels: int, ncol_used: int, *, side: bool = False) -> None:
     """Place a shared condition legend.
 
@@ -151,9 +141,8 @@ def _facet_legend(fig, axes: list, n_panels: int, ncol_used: int, *, side: bool 
     if side:
         for idx in empty:
             axes[idx].set_visible(False)
-        fig.legend(
-            handles, labels, title="Condition", loc="center left",
-            bbox_to_anchor=(0.86, 0.5), frameon=False,
+        facet_side_legend(
+            fig, handles, labels, "Condition",
             fontsize=_FACET_LEGEND_FONTSIZE, title_fontsize=_FACET_LEGEND_TITLE_FONTSIZE,
         )
     elif empty:
@@ -398,7 +387,7 @@ def _facet_seed_curves(
     ``shared_axis_labels`` draws one x/y label for the whole figure (via
     ``fig.supxlabel``/``supylabel``) instead of repeating it on every panel.
     """
-    fig, axes, _, _ = _facet_grid(len(datasets))
+    fig, axes, _, _ = facet_grid(len(datasets))
     conds = active_conditions(set(df["condition"]), conditions)
     xlabel_text = xlabel if xlabel is not None else "BO iteration"
     for idx, ds in enumerate(datasets):
@@ -412,15 +401,14 @@ def _facet_seed_curves(
         if ylim_bottom:
             ax.set_ylim(bottom=0)
         if shared_axis_labels:
-            ax.set_title(dataset_label(ds), fontsize=_FACET_TITLE_FONTSIZE, fontweight="bold")
-            ax.tick_params(axis="x", labelsize=_FACET_TICK_FONTSIZE, rotation=90)
-            ax.tick_params(axis="y", labelsize=_FACET_TICK_FONTSIZE)
+            facet_panel_title(ax, dataset_label(ds), _FACET_TITLE_FONTSIZE)
+            facet_panel_ticks(ax, _FACET_TICK_FONTSIZE)
         else:
             ax.set_title(dataset_label(ds))
             ax.set_xlabel(xlabel_text)
             ax.set_ylabel(ylabel)
     if shared_axis_labels:
-        _facet_axis_labels(fig, xlabel_text, ylabel)
+        facet_axis_labels(fig, xlabel_text, ylabel, _FACET_AXIS_LABEL_FONTSIZE)
     _facet_legend(fig, axes, len(datasets), len(conds), side=legend_right)
     fig.tight_layout(rect=(0, 0, 0.85, 0.96) if legend_right else (0, 0, 1, 1))
     return fig
@@ -444,7 +432,7 @@ def plot_cumulative_mean_facet(
     *, xlabel: str | None = None, ylabel: str | None = None,
 ) -> plt.Figure:
     """Cumulative mean fitness faceted by dataset (mean +/- std across seeds, normalised)."""
-    fig, axes, _, _ = _facet_grid(len(datasets))
+    fig, axes, _, _ = facet_grid(len(datasets))
     conds = active_conditions(set(conv_df["condition"]), conditions)
     xlabel_text = xlabel if xlabel is not None else "BO iteration"
     ylabel_text = ylabel if ylabel is not None else "Cumulative mean fitness"
@@ -463,10 +451,9 @@ def plot_cumulative_mean_facet(
             means, stds = np.asarray(means), np.asarray(stds)
             _plot_band(ax, iters, means, stds, CONDITION_COLORS[cond], CONDITION_LABELS[cond],
                        marker="o", markersize=4)
-        ax.set_title(dataset_label(ds), fontsize=_FACET_TITLE_FONTSIZE, fontweight="bold")
-        ax.tick_params(axis="x", labelsize=_FACET_TICK_FONTSIZE, rotation=90)
-        ax.tick_params(axis="y", labelsize=_FACET_TICK_FONTSIZE)
-    _facet_axis_labels(fig, xlabel_text, ylabel_text)
+        facet_panel_title(ax, dataset_label(ds), _FACET_TITLE_FONTSIZE)
+        facet_panel_ticks(ax, _FACET_TICK_FONTSIZE)
+    facet_axis_labels(fig, xlabel_text, ylabel_text, _FACET_AXIS_LABEL_FONTSIZE)
     _facet_legend(fig, axes, len(datasets), len(conds), side=True)
     fig.tight_layout(rect=(0, 0, 0.85, 0.96))
     return fig
@@ -553,7 +540,7 @@ def plot_topk_fraction(
 ) -> plt.Figure:
     """Fraction of seeds reaching >= (1 - k) x oracle-max normalised fitness, grouped bars."""
     conds = active_conditions(set(run_metrics_df["condition"]), conditions)
-    fig, axes, _, _ = _facet_grid(len(datasets))
+    fig, axes, _, _ = facet_grid(len(datasets))
     tk_colors = ["#4C78A8", "#F58518", "#E45756"]
     bar_w = 0.25
     ylabel = ylabel if ylabel is not None else "Fraction of seeds"
@@ -631,7 +618,7 @@ def plot_score_hexbin_facet(
 ) -> plt.Figure:
     """Hexbin of a zero-shot score vs oracle DMS, faceted by dataset, with r / rho."""
     cmap = _condition_cmap(SCORE_CONDITION_MAP.get(x_col, x_col))
-    fig, axes, _, _ = _facet_grid(len(datasets), panel=(4.5, 4))
+    fig, axes, _, _ = facet_grid(len(datasets), panel=(4.5, 4))
     for idx, ds in enumerate(datasets):
         ax = axes[idx]
         sub = scores_df[scores_df["dataset"] == ds].dropna(subset=[x_col, "DMS_score"])
