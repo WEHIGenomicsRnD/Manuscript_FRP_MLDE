@@ -403,6 +403,10 @@ def _facet_seed_curves(
         if shared_axis_labels:
             facet_panel_title(ax, dataset_label(ds), _FACET_TITLE_FONTSIZE)
             facet_panel_ticks(ax, _FACET_TICK_FONTSIZE)
+            # Matches the single-panel plots' locator (plot_convergence_single etc.);
+            # without it the default locator can skip intermediate iterations (e.g.
+            # only showing 0 and 5) on this narrow 0-5ish integer range.
+            ax.xaxis.set_major_locator(plt.MaxNLocator(integer=True))
         else:
             ax.set_title(dataset_label(ds))
             ax.set_xlabel(xlabel_text)
@@ -453,6 +457,7 @@ def plot_cumulative_mean_facet(
                        marker="o", markersize=4)
         facet_panel_title(ax, dataset_label(ds), _FACET_TITLE_FONTSIZE)
         facet_panel_ticks(ax, _FACET_TICK_FONTSIZE)
+        ax.xaxis.set_major_locator(plt.MaxNLocator(integer=True))
     facet_axis_labels(fig, xlabel_text, ylabel_text, _FACET_AXIS_LABEL_FONTSIZE)
     _facet_legend(fig, axes, len(datasets), len(conds), side=True)
     fig.tight_layout(rect=(0, 0, 0.85, 0.96))
