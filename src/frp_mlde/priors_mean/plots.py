@@ -432,7 +432,7 @@ def plot_convergence_facet(
     """Best-so-far convergence faceted by dataset (mean +/- std, normalised)."""
     return _facet_seed_curves(
         conv_df, datasets, conditions, "best_so_far_norm",
-        ylabel if ylabel is not None else "Best so far (normalised)",
+        ylabel if ylabel is not None else "Best so far",
         xlabel=xlabel, legend_right=True, shared_axis_labels=True,
     )
 
