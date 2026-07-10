@@ -106,22 +106,19 @@ def _hexbin_panel(
 # A 3x3 facet grid is a ~15x12in canvas -- more than double the ~7x5.5in single-panel
 # figures (e.g. plot_benefit_vs_informativeness). Matching those figures' point sizes
 # renders proportionally tiny once such a large canvas is scaled down for viewing, so
-# "big" facet text (panel titles, shared axis labels, suptitle, legend) is set well
-# above the single-panel sizes to read at a comparable size on screen.
+# "big" facet text (panel titles, shared axis labels, legend) is set well above the
+# single-panel sizes to read at a comparable size on screen, and further sized so
+# panel titles clear a legibility floor once embedded in sup_comp.pdf and shrunk at
+# print -- see manuscript/todo.md "sup_comp.pdf 3x3-grid panels" item.
 #
-# These are further scaled ~1.6x above that screen-legible baseline because these
-# facets are also embedded (at ~0.20-0.24x) into sup_comp.pdf, which is itself placed
-# at .95\textwidth in a ~468pt twocolumn column (~0.77x) -- empirically measured (by
-# rendering sup_comp.svg at true scale) to shrink a 22pt title to an illegible ~3pt at
-# print. See manuscript/todo.md "sup_comp.pdf 3x3-grid panels" item.
-_FACET_TITLE_FONTSIZE = 36
-_FACET_TICK_FONTSIZE = 33
-# 10% below the screen-legible baseline above (56) to match batch_size's axis titles.
-_FACET_AXIS_LABEL_FONTSIZE = 50
-# 20% below the size that matched sup_comp's other facet text, so the legend reads
-# lighter than the titles/axis labels while still sharing their sizing baseline.
-_FACET_LEGEND_FONTSIZE = 34
-_FACET_LEGEND_TITLE_FONTSIZE = 39
+# Kept numerically identical to the FACET_TITLE_FS/etc. constants in
+# notebooks/batch_size/convergence_analysis.ipynb (the two notebooks' facet grids are
+# meant to look the same); if one is retuned by hand, propagate the value here too.
+_FACET_TITLE_FONTSIZE = 20
+_FACET_TICK_FONTSIZE = 20
+_FACET_AXIS_LABEL_FONTSIZE = 40
+_FACET_LEGEND_FONTSIZE = 26
+_FACET_LEGEND_TITLE_FONTSIZE = 30
 
 
 def _facet_legend(fig, axes: list, n_panels: int, ncol_used: int, *, side: bool = False) -> None:
