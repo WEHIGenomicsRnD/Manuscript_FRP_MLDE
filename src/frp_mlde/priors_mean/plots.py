@@ -110,12 +110,17 @@ def _hexbin_panel(
 # renders proportionally tiny once such a large canvas is scaled down for viewing, so
 # "big" facet text (panel titles, shared axis labels, suptitle, legend) is set well
 # above the single-panel sizes to read at a comparable size on screen.
-_FACET_TITLE_FONTSIZE = 22
-_FACET_TICK_FONTSIZE = 20
-_FACET_AXIS_LABEL_FONTSIZE = 34
-_FACET_SUPTITLE_FONTSIZE = 26
-_FACET_LEGEND_FONTSIZE = 26
-_FACET_LEGEND_TITLE_FONTSIZE = 30
+#
+# These are further scaled ~1.6x above that screen-legible baseline because these
+# facets are also embedded (at ~0.20-0.24x) into sup_comp.pdf, which is itself placed
+# at .95\textwidth in a ~468pt twocolumn column (~0.77x) -- empirically measured (by
+# rendering sup_comp.svg at true scale) to shrink a 22pt title to an illegible ~3pt at
+# print. See manuscript/todo.md "sup_comp.pdf 3x3-grid panels" item.
+_FACET_TITLE_FONTSIZE = 36
+_FACET_TICK_FONTSIZE = 33
+_FACET_AXIS_LABEL_FONTSIZE = 56
+_FACET_LEGEND_FONTSIZE = 43
+_FACET_LEGEND_TITLE_FONTSIZE = 49
 
 
 def _facet_axis_labels(fig, xlabel: str, ylabel: str) -> None:
@@ -382,7 +387,7 @@ def plot_alpha_single(
 
 def _facet_seed_curves(
     df: pd.DataFrame, datasets: list[str], conditions: list[str],
-    value_col: str, ylabel: str, suptitle: str, ylim_bottom: bool = False,
+    value_col: str, ylabel: str, ylim_bottom: bool = False,
     *, xlabel: str | None = None, legend_right: bool = False, shared_axis_labels: bool = False,
 ) -> plt.Figure:
     """Facet mean +/- std seed curves of ``value_col`` by dataset (one panel each).
@@ -404,7 +409,8 @@ def _facet_seed_curves(
             ax.set_ylim(bottom=0)
         if shared_axis_labels:
             ax.set_title(dataset_label(ds), fontsize=_FACET_TITLE_FONTSIZE, fontweight="bold")
-            ax.tick_params(axis="both", labelsize=_FACET_TICK_FONTSIZE)
+            ax.tick_params(axis="x", labelsize=_FACET_TICK_FONTSIZE, rotation=90)
+            ax.tick_params(axis="y", labelsize=_FACET_TICK_FONTSIZE)
         else:
             ax.set_title(dataset_label(ds))
             ax.set_xlabel(xlabel_text)
@@ -412,20 +418,18 @@ def _facet_seed_curves(
     if shared_axis_labels:
         _facet_axis_labels(fig, xlabel_text, ylabel)
     _facet_legend(fig, axes, len(datasets), len(conds), side=legend_right)
-    fig.suptitle(suptitle, fontsize=_FACET_SUPTITLE_FONTSIZE if shared_axis_labels else None)
     fig.tight_layout(rect=(0, 0, 0.85, 0.96) if legend_right else (0, 0, 1, 1))
     return fig
 
 
 def plot_convergence_facet(
     conv_df: pd.DataFrame, datasets: list[str], conditions: list[str],
-    *, suptitle: str | None = None, xlabel: str | None = None, ylabel: str | None = None,
+    *, xlabel: str | None = None, ylabel: str | None = None,
 ) -> plt.Figure:
     """Best-so-far convergence faceted by dataset (mean +/- std, normalised)."""
     return _facet_seed_curves(
         conv_df, datasets, conditions, "best_so_far_norm",
         ylabel if ylabel is not None else "Best so far (normalised)",
-        suptitle if suptitle is not None else "BO convergence by dataset (mean ± 1 std across seeds, normalised)",
         xlabel=xlabel, legend_right=True, shared_axis_labels=True,
     )
 
@@ -433,7 +437,7 @@ def plot_convergence_facet(
 def plot_cumulative_mean_facet(
     conv_df: pd.DataFrame, datasets: list[str], conditions: list[str],
     min_map, max_map,
-    *, suptitle: str | None = None, xlabel: str | None = None, ylabel: str | None = None,
+    *, xlabel: str | None = None, ylabel: str | None = None,
 ) -> plt.Figure:
     """Cumulative mean fitness faceted by dataset (mean +/- std across seeds, normalised)."""
     fig, axes, _, _ = _facet_grid(len(datasets))
@@ -455,29 +459,26 @@ def plot_cumulative_mean_facet(
             means, stds = np.asarray(means), np.asarray(stds)
             _plot_band(ax, iters, means, stds, CONDITION_COLORS[cond], CONDITION_LABELS[cond])
         ax.set_title(dataset_label(ds), fontsize=_FACET_TITLE_FONTSIZE, fontweight="bold")
-        ax.tick_params(axis="both", labelsize=_FACET_TICK_FONTSIZE)
+        ax.tick_params(axis="x", labelsize=_FACET_TICK_FONTSIZE, rotation=90)
+        ax.tick_params(axis="y", labelsize=_FACET_TICK_FONTSIZE)
     _facet_axis_labels(fig, xlabel_text, ylabel_text)
     _facet_legend(fig, axes, len(datasets), len(conds), side=True)
-    fig.suptitle(
-        suptitle if suptitle is not None
-        else "Cumulative-mean fitness by dataset (mean ± 1 std across seeds, normalised)",
-        fontsize=_FACET_SUPTITLE_FONTSIZE,
-    )
     fig.tight_layout(rect=(0, 0, 0.85, 0.96))
     return fig
 
 
 def plot_alpha_facet(
     alpha_df: pd.DataFrame, datasets: list[str], conditions: list[str],
-    *, suptitle: str | None = None, xlabel: str | None = None, ylabel: str | None = None,
+    *, xlabel: str | None = None, ylabel: str | None = None,
 ) -> plt.Figure:
     """Learnable-alpha trajectory faceted by dataset (mean +/- std across seeds)."""
     return _facet_seed_curves(
         alpha_df, datasets, conditions, "alpha",
         ylabel if ylabel is not None else "α (prior weight)",
-        suptitle if suptitle is not None else "Alpha (prior weight) trajectory by dataset (mean ± 1 std across seeds)",
         ylim_bottom=True,
         xlabel=xlabel,
+        legend_right=True,
+        shared_axis_labels=True,
     )
 
 
