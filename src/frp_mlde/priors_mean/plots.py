@@ -114,7 +114,7 @@ def _hexbin_panel(
 # Kept numerically identical to the FACET_TITLE_FS/etc. constants in
 # notebooks/batch_size/convergence_analysis.ipynb (the two notebooks' facet grids are
 # meant to look the same); if one is retuned by hand, propagate the value here too.
-_FACET_TITLE_FONTSIZE = 20
+_FACET_TITLE_FONTSIZE = 36
 _FACET_TICK_FONTSIZE = 20
 _FACET_AXIS_LABEL_FONTSIZE = 40
 _FACET_LEGEND_FONTSIZE = 26
