@@ -118,9 +118,12 @@ def _hexbin_panel(
 # print. See manuscript/todo.md "sup_comp.pdf 3x3-grid panels" item.
 _FACET_TITLE_FONTSIZE = 36
 _FACET_TICK_FONTSIZE = 33
-_FACET_AXIS_LABEL_FONTSIZE = 56
-_FACET_LEGEND_FONTSIZE = 43
-_FACET_LEGEND_TITLE_FONTSIZE = 49
+# 10% below the screen-legible baseline above (56) to match batch_size's axis titles.
+_FACET_AXIS_LABEL_FONTSIZE = 50
+# 20% below the size that matched sup_comp's other facet text, so the legend reads
+# lighter than the titles/axis labels while still sharing their sizing baseline.
+_FACET_LEGEND_FONTSIZE = 34
+_FACET_LEGEND_TITLE_FONTSIZE = 39
 
 
 def _facet_axis_labels(fig, xlabel: str, ylabel: str) -> None:
@@ -150,7 +153,7 @@ def _facet_legend(fig, axes: list, n_panels: int, ncol_used: int, *, side: bool 
             axes[idx].set_visible(False)
         fig.legend(
             handles, labels, title="Condition", loc="center left",
-            bbox_to_anchor=(0.86, 0.5), frameon=True,
+            bbox_to_anchor=(0.86, 0.5), frameon=False,
             fontsize=_FACET_LEGEND_FONTSIZE, title_fontsize=_FACET_LEGEND_TITLE_FONTSIZE,
         )
     elif empty:
