@@ -407,7 +407,8 @@ def _facet_seed_curves(
         iters = sorted(ds_data["iteration"].unique())
         for cond in conds:
             means, stds = _seed_mean_std(ds_data[ds_data["condition"] == cond], iters, value_col)
-            _plot_band(ax, iters, means, stds, CONDITION_COLORS[cond], CONDITION_LABELS[cond])
+            _plot_band(ax, iters, means, stds, CONDITION_COLORS[cond], CONDITION_LABELS[cond],
+                       marker="o", markersize=4)
         if ylim_bottom:
             ax.set_ylim(bottom=0)
         if shared_axis_labels:
@@ -460,7 +461,8 @@ def plot_cumulative_mean_facet(
                 means.append(np.mean(vals) if vals else np.nan)
                 stds.append(np.std(vals) if len(vals) > 1 else 0.0)
             means, stds = np.asarray(means), np.asarray(stds)
-            _plot_band(ax, iters, means, stds, CONDITION_COLORS[cond], CONDITION_LABELS[cond])
+            _plot_band(ax, iters, means, stds, CONDITION_COLORS[cond], CONDITION_LABELS[cond],
+                       marker="o", markersize=4)
         ax.set_title(dataset_label(ds), fontsize=_FACET_TITLE_FONTSIZE, fontweight="bold")
         ax.tick_params(axis="x", labelsize=_FACET_TICK_FONTSIZE, rotation=90)
         ax.tick_params(axis="y", labelsize=_FACET_TICK_FONTSIZE)
