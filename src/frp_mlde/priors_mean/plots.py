@@ -80,12 +80,15 @@ def _condition_cmap(condition: str) -> LinearSegmentedColormap:
 
 def _hexbin_panel(
     ax, x: np.ndarray, y: np.ndarray, x_col: str,
-    *, xlabel: str | None = None, ylabel: str | None = None, cmap=None,
+    *, cmap=None,
 ) -> None:
-    """Draw a score-vs-DMS hexbin with a regression line and r / rho annotation."""
-    ax.set_xlabel(xlabel if xlabel is not None else SCORE_LABELS.get(x_col, x_col))
-    ax.set_ylabel(ylabel if ylabel is not None else "Oracle DMS score")
-    if len(x) < 2:  # need at least two points to fit / correlate
+    """Draw a score-vs-DMS hexbin with a regression line.
+
+    Axis labels are the caller's responsibility (per-panel in
+    :func:`plot_score_comparison_single`-style single plots, or a single shared
+    label across the whole figure in :func:`plot_score_hexbin_facet`).
+    """
+    if len(x) < 2:  # need at least two points to fit
         ax.text(0.5, 0.5, "insufficient data", ha="center", va="center",
                 transform=ax.transAxes)
         return
@@ -94,13 +97,6 @@ def _hexbin_panel(
     m, b = np.polyfit(x, y, 1)
     x_line = np.array([x.min(), x.max()])
     ax.plot(x_line, m * x_line + b, color="#E84646", linewidth=1.4, zorder=5)
-    r, _ = stats.pearsonr(x, y)
-    rho, _ = stats.spearmanr(x, y)
-    ax.annotate(
-        f"r = {r:.2f},  ρ = {rho:.2f}\nn = {len(x):,}",
-        xy=(0.05, 0.95), xycoords="axes fraction", va="top",
-        bbox={"boxstyle": "round,pad=0.3", "fc": "white", "alpha": 0.7, "lw": 0},
-    )
 
 
 # A 3x3 facet grid is a ~15x12in canvas -- more than double the ~7x5.5in single-panel
@@ -616,9 +612,14 @@ def plot_topn_activity(
 
 def plot_score_hexbin_facet(
     scores_df: pd.DataFrame, datasets: list[str], x_col: str,
-    *, suptitle: str | None = None, xlabel: str | None = None, ylabel: str | None = None,
+    *, xlabel: str | None = None, ylabel: str | None = None,
 ) -> plt.Figure:
-    """Hexbin of a zero-shot score vs oracle DMS, faceted by dataset, with r / rho."""
+    """Hexbin of a zero-shot score vs oracle DMS, faceted by dataset, with r / rho.
+
+    Styled like the other 9-dataset facet grids (batch_size convergence, priors_mean
+    convergence/cumulative-mean): shared axis labels instead of a per-panel repeat, big
+    bold facet-sized panel titles, no overall figure title.
+    """
     cmap = _condition_cmap(SCORE_CONDITION_MAP.get(x_col, x_col))
     fig, axes, _, _ = facet_grid(len(datasets), panel=(4.5, 4))
     for idx, ds in enumerate(datasets):
@@ -628,11 +629,17 @@ def plot_score_hexbin_facet(
             ax.set_visible(False)
             continue
         x, y = sub[x_col].to_numpy(), sub["DMS_score"].to_numpy()
-        _hexbin_panel(ax, x, y, x_col, xlabel=xlabel, ylabel=ylabel, cmap=cmap)
-        ax.set_title(dataset_label(ds))
+        _hexbin_panel(ax, x, y, x_col, cmap=cmap)
+        facet_panel_title(ax, dataset_label(ds), _FACET_TITLE_FONTSIZE)
+        facet_panel_ticks(ax, _FACET_TICK_FONTSIZE, x_rotation=0)
     for idx in range(len(datasets), len(axes)):
         axes[idx].set_visible(False)
-    fig.suptitle(suptitle if suptitle is not None else f"{SCORE_LABELS.get(x_col, x_col)} vs oracle DMS score")
+    facet_axis_labels(
+        fig,
+        xlabel if xlabel is not None else SCORE_LABELS.get(x_col, x_col),
+        ylabel if ylabel is not None else "Oracle DMS score",
+        _FACET_AXIS_LABEL_FONTSIZE,
+    )
     fig.tight_layout()
     return fig
 

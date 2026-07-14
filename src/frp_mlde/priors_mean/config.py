@@ -92,7 +92,7 @@ CONDITION_COLORS: dict[str, tuple] = {
 
 #: Score column -> axis label for the zero-shot score / DMS correlation plots.
 SCORE_LABELS: dict[str, str] = {
-    "pmms_score": "pMMS (raw)",
+    "pmms_score": "pMMS",
     "pmms_corrected": "pMMS (corrected)",
     "esmif_llr": "ESM-IF1 LLR",
     "pmms_corrected_scrambled": "Scrambled pMMS",

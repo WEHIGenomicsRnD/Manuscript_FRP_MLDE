@@ -85,6 +85,60 @@ def wilcoxon_vs_no_prior(
     return pd.DataFrame(rows)
 
 
+def raw_vs_corrected_pmms_by_landscape(
+    run_metrics_df: pd.DataFrame,
+    metrics: tuple[str, ...] = ("final_best_norm", "cum_mean_auc_norm"),
+) -> pd.DataFrame:
+    """Dataset-level paired test: raw vs. corrected pMMS across the nine landscapes.
+
+    A per-dataset paired Wilcoxon on the 25 seed-matched replicates (as in
+    :func:`wilcoxon_vs_no_prior`) treats every seed as independent evidence, but seeds
+    within one dataset share the same fitness landscape and BO scaffold and are not
+    independent trials of *"is raw generally better than corrected"* -- pooling them for
+    a cross-landscape claim is pseudoreplication. This instead collapses each dataset to
+    its 25-seed mean (one independent observation per landscape) and runs a paired
+    two-sided Wilcoxon signed-rank test plus an exact sign test across the nine dataset
+    means, with Cohen's d_z (mean paired difference / SD of paired differences) as the
+    effect size.
+
+    Columns: ``metric, n_datasets, mean_diff (raw - corrected), n_positive (raw >
+    corrected), wilcoxon_p, sign_test_p, cohens_dz``.
+    """
+    if run_metrics_df.empty:
+        return pd.DataFrame()
+    both = run_metrics_df[run_metrics_df["condition"].isin(["uncorrected_pmms", "corrected_pmms"])]
+    rows: list[dict] = []
+    for metric in metrics:
+        ds_means = both.groupby(["dataset", "condition"])[metric].mean().unstack("condition")
+        ds_means = ds_means.dropna(subset=["uncorrected_pmms", "corrected_pmms"])
+        n = int(ds_means.shape[0])
+        if n < 3:
+            continue
+        raw, corrected = ds_means["uncorrected_pmms"].to_numpy(), ds_means["corrected_pmms"].to_numpy()
+        diff = raw - corrected
+        if np.allclose(diff, 0.0):
+            p_wilcoxon = 1.0
+        else:
+            try:
+                _, p_wilcoxon = stats.wilcoxon(raw, corrected)
+            except ValueError:
+                p_wilcoxon = float("nan")
+        n_pos = int((diff > 0).sum())
+        p_sign = stats.binomtest(n_pos, n=n, p=0.5).pvalue
+        sd = float(diff.std(ddof=1))
+        dz = float(diff.mean() / sd) if sd > 0 else float("nan")
+        rows.append({
+            "metric": metric,
+            "n_datasets": n,
+            "mean_diff (raw - corrected)": round(float(diff.mean()), 4),
+            "n_positive (raw > corrected)": n_pos,
+            "wilcoxon_p": round(float(p_wilcoxon), 4),
+            "sign_test_p": round(float(p_sign), 4),
+            "cohens_dz": round(dz, 3) if not np.isnan(dz) else float("nan"),
+        })
+    return pd.DataFrame(rows)
+
+
 def regret_reduction_summary(
     run_metrics_df: pd.DataFrame,
     scores_df: pd.DataFrame,
