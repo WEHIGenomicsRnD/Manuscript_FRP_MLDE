@@ -52,7 +52,7 @@ TOP_N: int = 24
 #: dataset key (e.g. "phot" is the ProteinGym LOV-domain assay commonly known by
 #: its construct name, CreiLOV).
 DATASET_DISPLAY_NAMES: dict[str, str] = {
-    "phot": "CreiLOV",
+    "phot": "CreiLOV_PHOT",
 }
 
 #: All prior conditions, in plotting order.

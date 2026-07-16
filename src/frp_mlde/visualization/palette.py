@@ -77,7 +77,7 @@ DATASET_LABELS: dict[str, str] = {
     "grb2":   "GRB2_HUMAN",
     "ncap":   "NCAP_I34A1",
     "rask":   "RASK_HUMAN",
-    "phot":   "PHOT_CHLRE (CreiLOV)",
+    "phot":   "CreiLOV_PHOT",
 }
 
 
