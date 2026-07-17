@@ -230,7 +230,7 @@ def regret_reduction_summary(
 
 
 def informativeness_benefit_trend(cell_summary: pd.DataFrame) -> pd.DataFrame:
-    """Correlate benefit with informativeness across progressively wider condition sets.
+    """Test whether benefit rises with prior informativeness, blocked by dataset.
 
     Tests the central hypothesis — *benefit rises with prior informativeness* — over
     three nested groups of (dataset × condition) cells:
@@ -239,11 +239,17 @@ def informativeness_benefit_trend(cell_summary: pd.DataFrame) -> pd.DataFrame:
     * ``+ scrambled`` — adds the ρ ≈ 0 negative-control anchor;
     * ``+ oracle`` — adds the ρ = 1 upper-bound anchor (full informativeness range).
 
-    Reports Spearman and Pearson correlation (with p-values) and the cell count per
-    group. The full-range group is the primary test; the real-priors-only group is the
-    honest caveat (whether the trend survives within the narrow band of realistic
-    zero-shot scores). Columns: ``group, n_cells, spearman, spearman_p, pearson,
-    pearson_p``.
+    Cells sharing a dataset are not independent — they come from the same fitness
+    landscape and share the same BO run noise. For each group we therefore compute one
+    within-dataset Spearman rho (informativeness vs. benefit, across that dataset's
+    conditions) per dataset, then run a one-sample Wilcoxon signed-rank test on those
+    per-dataset rhos against zero — the same blocked-by-dataset design as
+    ``batch_size_trend_test`` in ``notebooks/batch_size/convergence_analysis.ipynb``.
+
+    The full-range group is the primary test; the real-priors-only group is the honest
+    caveat (whether the trend survives within the narrow band of realistic zero-shot
+    scores, at only 3 conditions per dataset). Columns: ``group, n_datasets, n_cells,
+    rho_mean, rho_sd, n_positive, wilcoxon_stat, wilcoxon_p``.
     """
     if cell_summary.empty:
         return pd.DataFrame()
@@ -258,18 +264,27 @@ def informativeness_benefit_trend(cell_summary: pd.DataFrame) -> pd.DataFrame:
         sub = cell_summary[cell_summary["condition"].isin(conds)].dropna(
             subset=["spearman", "benefit_mean"]
         )
-        if sub.shape[0] < 3:
+        rhos = []
+        for _, g in sub.groupby("dataset"):
+            if g.shape[0] < 3:
+                continue
+            rho, _ = stats.spearmanr(g["spearman"], g["benefit_mean"])
+            if not np.isnan(rho):
+                rhos.append(rho)
+        rhos = np.array(rhos)
+        if rhos.size < 3:
             continue
-        rho, p_rho = stats.spearmanr(sub["spearman"], sub["benefit_mean"])
-        r, p_r = stats.pearsonr(sub["spearman"], sub["benefit_mean"])
+        w = stats.wilcoxon(rhos)
         rows.append(
             {
                 "group": name,
+                "n_datasets": int(rhos.size),
                 "n_cells": int(sub.shape[0]),
-                "spearman": round(float(rho), 3),
-                "spearman_p": float(f"{p_rho:.3g}"),
-                "pearson": round(float(r), 3),
-                "pearson_p": float(f"{p_r:.3g}"),
+                "rho_mean": round(float(rhos.mean()), 3),
+                "rho_sd": round(float(rhos.std(ddof=1)), 3),
+                "n_positive": int((rhos > 0).sum()),
+                "wilcoxon_stat": float(w.statistic),
+                "wilcoxon_p": float(f"{w.pvalue:.3g}"),
             }
         )
     return pd.DataFrame(rows)

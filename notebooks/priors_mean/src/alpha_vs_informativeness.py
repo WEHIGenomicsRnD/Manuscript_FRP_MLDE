@@ -7,12 +7,14 @@ the benefit-vs-informativeness trend (:func:`frp_mlde.priors_mean.stats.informat
 Fig 3f) so the two results are directly comparable: for each (dataset x condition)
 cell it pairs the final learned ``alpha`` (mean over seeds of the last-iteration
 value) with the prior's rank informativeness (Spearman rho of the zero-shot score
-with the oracle DMS fitness), then reports the cross-cell correlation over the same
-nested condition sets (real priors -> + scrambled -> + oracle = full range).
+with the oracle DMS fitness). Conditions within a dataset share the same BO run noise
+and landscape, so the trend is tested blocked by dataset: one within-dataset Spearman
+rho per dataset, then a one-sample Wilcoxon signed-rank test across those rhos, over
+the same nested condition sets (real priors -> + scrambled -> + oracle = full range).
 
-Unlike the benefit trend, the correlation here is already significant for the
-real-priors-only band -- the GP up-weights informative priors even where that does
-not translate into large regret reduction.
+The real-priors-only band is not significant (n=9 datasets, Wilcoxon p=0.37) -- the
+GP's up-weighting of informative priors only becomes a defensible, significant trend
+once the scrambled (rho~0) anchor is added (Wilcoxon p=0.0078).
 
 Outputs:
     ``notebooks/priors_mean/output/alpha_informativeness_cells.csv``  per-cell table
@@ -28,6 +30,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 from scipy import stats
 
@@ -71,25 +74,43 @@ def alpha_informativeness_cells(
 
 
 def alpha_informativeness_trend(cells: pd.DataFrame) -> pd.DataFrame:
-    """Cross-cell correlation of alpha with informativeness over nested condition sets."""
+    """Test whether alpha rises with informativeness, blocked by dataset.
+
+    Cells sharing a dataset are not independent (same BO landscape/noise), so for each
+    nested condition group we compute one within-dataset Spearman rho (informativeness
+    vs. alpha_final, across that dataset's conditions) per dataset, then run a
+    one-sample Wilcoxon signed-rank test on those per-dataset rhos against zero --
+    the same blocked-by-dataset design as ``batch_size_trend_test`` in
+    notebooks/batch_size/convergence_analysis.ipynb and
+    :func:`frp_mlde.priors_mean.stats.informativeness_benefit_trend`.
+    """
     rows: list[dict] = []
     for name, conds in CONDITION_GROUPS.items():
         sub = cells[cells["condition"].isin(conds)].dropna(
             subset=["informativeness", "alpha_final"]
         )
-        if len(sub) < 3:
-            rows.append({"group": name, "n_cells": len(sub)})
+        rhos = []
+        for _, g in sub.groupby("dataset"):
+            if len(g) < 3:
+                continue
+            rho, _ = stats.spearmanr(g["informativeness"], g["alpha_final"])
+            if not np.isnan(rho):
+                rhos.append(rho)
+        rhos = np.array(rhos)
+        if rhos.size < 3:
+            rows.append({"group": name, "n_datasets": rhos.size, "n_cells": len(sub)})
             continue
-        sr, sp = stats.spearmanr(sub["informativeness"], sub["alpha_final"])
-        pr, pp = stats.pearsonr(sub["informativeness"], sub["alpha_final"])
+        w = stats.wilcoxon(rhos)
         rows.append(
             {
                 "group": name,
+                "n_datasets": int(rhos.size),
                 "n_cells": len(sub),
-                "spearman": sr,
-                "spearman_p": sp,
-                "pearson": pr,
-                "pearson_p": pp,
+                "rho_mean": float(rhos.mean()),
+                "rho_sd": float(rhos.std(ddof=1)),
+                "n_positive": int((rhos > 0).sum()),
+                "wilcoxon_stat": float(w.statistic),
+                "wilcoxon_p": float(w.pvalue),
             }
         )
     return pd.DataFrame(rows)
