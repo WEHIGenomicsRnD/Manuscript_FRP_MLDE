@@ -240,14 +240,11 @@ def informativeness_benefit_trend(cell_summary: pd.DataFrame) -> pd.DataFrame:
     * ``+ oracle`` — adds the ρ = 1 upper-bound anchor (full informativeness range).
 
     Cells sharing a dataset are not independent — they come from the same fitness
-    landscape and share the same BO run noise — so pooling all (dataset × condition)
-    cells into a single Spearman/Pearson call pseudoreplicates: the effective sample
-    size is the number of datasets, not the number of cells. Instead, for each group we
-    compute one within-dataset Spearman rho (informativeness vs. benefit, across that
-    dataset's conditions) per dataset, then run a one-sample Wilcoxon signed-rank test
-    on those per-dataset rhos against zero. This mirrors ``batch_size_trend_test`` in
-    ``notebooks/batch_size/convergence_analysis.ipynb``, which blocks by dataset for the
-    same reason.
+    landscape and share the same BO run noise. For each group we therefore compute one
+    within-dataset Spearman rho (informativeness vs. benefit, across that dataset's
+    conditions) per dataset, then run a one-sample Wilcoxon signed-rank test on those
+    per-dataset rhos against zero — the same blocked-by-dataset design as
+    ``batch_size_trend_test`` in ``notebooks/batch_size/convergence_analysis.ipynb``.
 
     The full-range group is the primary test; the real-priors-only group is the honest
     caveat (whether the trend survives within the narrow band of realistic zero-shot

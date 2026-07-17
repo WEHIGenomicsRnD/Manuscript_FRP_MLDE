@@ -7,17 +7,14 @@ the benefit-vs-informativeness trend (:func:`frp_mlde.priors_mean.stats.informat
 Fig 3f) so the two results are directly comparable: for each (dataset x condition)
 cell it pairs the final learned ``alpha`` (mean over seeds of the last-iteration
 value) with the prior's rank informativeness (Spearman rho of the zero-shot score
-with the oracle DMS fitness). The trend is then tested blocked by dataset (one
-within-dataset Spearman rho per dataset, then a one-sample Wilcoxon signed-rank test
-across those rhos) over the same nested condition sets (real priors -> + scrambled ->
-+ oracle = full range), rather than pooling all cells into one correlation --
-conditions within a dataset share the same BO run noise and landscape, so they are not
-independent observations.
+with the oracle DMS fitness). Conditions within a dataset share the same BO run noise
+and landscape, so the trend is tested blocked by dataset: one within-dataset Spearman
+rho per dataset, then a one-sample Wilcoxon signed-rank test across those rhos, over
+the same nested condition sets (real priors -> + scrambled -> + oracle = full range).
 
-Like the benefit trend, the real-priors-only band is not significant once blocked by
-dataset (n=9 datasets, Wilcoxon p=0.37) -- the GP's up-weighting of informative priors
-only becomes a defensible, significant trend once the scrambled (rho~0) anchor is
-added (Wilcoxon p=0.0078).
+The real-priors-only band is not significant (n=9 datasets, Wilcoxon p=0.37) -- the
+GP's up-weighting of informative priors only becomes a defensible, significant trend
+once the scrambled (rho~0) anchor is added (Wilcoxon p=0.0078).
 
 Outputs:
     ``notebooks/priors_mean/output/alpha_informativeness_cells.csv``  per-cell table
@@ -79,15 +76,13 @@ def alpha_informativeness_cells(
 def alpha_informativeness_trend(cells: pd.DataFrame) -> pd.DataFrame:
     """Test whether alpha rises with informativeness, blocked by dataset.
 
-    Cells sharing a dataset are not independent (same BO landscape/noise), so pooling
-    all (dataset x condition) cells into one correlation pseudoreplicates -- effective
-    n is the number of datasets, not the number of cells. Instead, for each nested
-    condition group we compute one within-dataset Spearman rho (informativeness vs.
-    alpha_final, across that dataset's conditions) per dataset, then run a one-sample
-    Wilcoxon signed-rank test on those per-dataset rhos against zero. Mirrors
-    ``batch_size_trend_test`` in notebooks/batch_size/convergence_analysis.ipynb and
-    :func:`frp_mlde.priors_mean.stats.informativeness_benefit_trend`, which block by
-    dataset for the same reason.
+    Cells sharing a dataset are not independent (same BO landscape/noise), so for each
+    nested condition group we compute one within-dataset Spearman rho (informativeness
+    vs. alpha_final, across that dataset's conditions) per dataset, then run a
+    one-sample Wilcoxon signed-rank test on those per-dataset rhos against zero --
+    the same blocked-by-dataset design as ``batch_size_trend_test`` in
+    notebooks/batch_size/convergence_analysis.ipynb and
+    :func:`frp_mlde.priors_mean.stats.informativeness_benefit_trend`.
     """
     rows: list[dict] = []
     for name, conds in CONDITION_GROUPS.items():
