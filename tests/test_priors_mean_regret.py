@@ -94,6 +94,32 @@ class TestRegretReduction:
         assert regret_reduction(df).empty
 
 
+def _cell_summary_multi_dataset(n_datasets: int = 4) -> pd.DataFrame:
+    """Synthetic per-cell table where benefit rises with informativeness in every dataset.
+
+    ``informativeness_benefit_trend`` blocks by dataset (one within-dataset Spearman rho
+    per dataset, tested with a one-sample Wilcoxon across datasets), so a fixture needs
+    >=3 conditions per dataset across several datasets -- unlike the 2-condition,
+    2-dataset ``_run_metrics``/``_scores`` fixtures used for the per-cell tests above.
+    """
+    informativeness_by_condition = {
+        "corrected_pmms": 0.3, "uncorrected_pmms": 0.5, "esmif": 0.8,
+        "scrambled_pmms": 0.0, "scrambled_esmif": 0.0, "oracle_dms": 1.0,
+    }
+    rng = np.random.default_rng(2)
+    rows: list[dict] = []
+    for i in range(n_datasets):
+        ds = f"ds{i}"
+        jitter = rng.normal(0, 0.01, size=len(informativeness_by_condition))
+        for (cond, info), j in zip(informativeness_by_condition.items(), jitter):
+            rows.append(dict(
+                dataset=ds, condition=cond,
+                spearman=info + j,
+                benefit_mean=info + j,  # benefit == informativeness by construction
+            ))
+    return pd.DataFrame(rows)
+
+
 class TestSummaryAndTrend:
     def test_summary_flags_significant_helpful_prior(self):
         summ = regret_reduction_summary(_run_metrics(), _scores(), metric="aucc_norm")
@@ -109,13 +135,25 @@ class TestSummaryAndTrend:
         sat = summ[summ["dataset"] == "sat"]
         assert sat["benefit_mean"].isna().all()
 
-    def test_trend_positive_over_full_range(self):
-        summ = regret_reduction_summary(_run_metrics(), _scores(), metric="aucc_norm")
+    def test_trend_blocks_by_dataset(self):
+        # Two conditions per dataset (the _run_metrics/_scores fixtures) can't support a
+        # within-dataset Spearman rho (needs >=3 points), so this uses the richer fixture.
+        summ = _cell_summary_multi_dataset(n_datasets=4)
         trend = informativeness_benefit_trend(summ)
         full = trend[trend["group"] == "+ oracle (full range)"].iloc[0]
-        # Oracle (rho=1, big benefit) + scrambled (rho~0, ~0 benefit) => positive trend.
-        assert full["pearson"] > 0
-        assert full["n_cells"] >= 3
+        # Effective n is datasets, not cells: 4 datasets x 6 conditions = 24 cells.
+        assert full["n_datasets"] == 4
+        assert full["n_cells"] == 24
+        assert full["n_positive"] == 4
+        assert full["rho_mean"] > 0.9
+        assert not np.isnan(full["wilcoxon_p"])
+
+    def test_trend_requires_min_conditions_per_dataset(self):
+        # _run_metrics/_scores only ever have 2 conditions per dataset in a group, so no
+        # per-dataset rho can be computed and the group is dropped rather than pooled.
+        summ = regret_reduction_summary(_run_metrics(), _scores(), metric="aucc_norm")
+        trend = informativeness_benefit_trend(summ)
+        assert trend.empty
 
 
 def test_empty_inputs_return_empty():
