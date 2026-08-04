@@ -116,6 +116,17 @@ require no import changes:
 - **Results**: CSV or Parquet format
 - **Structures**: PDB format (`.pdb`)
 
+## Reproducibility & Data Availability
+
+Raw experimental data (plate-reader, FACS, FoldX, sequences/structures) and the analysis
+notebooks that consume it are committed to this repo. Large derived data — ESM3 embeddings,
+DMS benchmark outputs, and per-round processed MLDE tables (`data/mlde/mlde_rounds/rnd*_processed_data.csv`)
+— is intentionally excluded via `.gitignore` to keep the repository lightweight.
+These files regenerate deterministically from the committed raw data by re-running the
+corresponding notebook (see `notebooks/<workflow_name>/` for the notebook that produces
+each derived output). See `TODO.md` for the audit that maps each manuscript figure/table
+back to its source notebook and data file.
+
 ## Target Protein
 
 **miRFP670nano3** - Near-infrared fluorescent protein

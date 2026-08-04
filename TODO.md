@@ -2,6 +2,14 @@
 
 This document outlines non-critical improvements and enhancements for the Manuscript FRP MLDE repository. Items are organized by priority.
 
+## Manuscript Reproducibility Audit (2026-08-04)
+
+Cross-referenced `manuscript/main.tex`, `manuscript/supp_figures.tex`, `manuscript/supp_methods.tex` and `manuscript/figure_manifest.yaml` (in the Overleaf repo, symlinked as `manuscript/`) against `git status` in this repo. Two lists below: **A) commit these** — currently untracked but feed a manuscript figure/table/stat — and **B) extraneous** — not referenced anywhere in the manuscript, candidates for removal after review. Nothing has been deleted; this is a list for manual review per your instruction.
+
+### Notes
+- Large derived data (embeddings, DMS benchmark outputs, `data/mlde/mlde_rounds/rnd*_processed_data.csv`) intentionally stays out of git per `.gitignore` — these regenerate from the raw data + notebooks above, so provenance is documented via this list rather than committing the derived files themselves.
+- `manuscript/` itself is a gitignored symlink to the separate Overleaf repo (`Manuscript_FRP_MLDE_Overleaf`) and is not part of this repo's reproducibility surface.
+
 ## HIGH Priority
 
 These are essential for long-term repository maintenance and collaboration.
