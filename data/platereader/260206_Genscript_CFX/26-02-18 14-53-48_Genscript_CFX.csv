@@ -1,0 +1,10 @@
+﻿ID,Well,Template,Reagent,Raw Data (625-30/680-30 2)
+27,B03,NTC,GenScript_CFXpress,25030
+29,B05,NTC,GenScript_CFXpress,24440
+31,B07,NTC,GenScript_CFXpress,24332
+195,I03,Parent_miRFP670nano3,GenScript_CFXpress,1979000
+197,I05,Parent_miRFP670nano3,GenScript_CFXpress,1957200
+199,I07,Parent_miRFP670nano3,GenScript_CFXpress,1978600
+205,I13,K6G_L50F_A143T_miRFP670nano3,GenScript_CFXpress,5692000
+207,I15,K6G_L50F_A143T_miRFP670nano3,GenScript_CFXpress,5798800
+209,I17,K6G_L50F_A143T_miRFP670nano3,GenScript_CFXpress,5489400

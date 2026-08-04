@@ -1,0 +1,12 @@
+User: Genomics Lab,Path: C:\Program Files (x86)\BMG\CLARIOstar\Genomics Lab\Data,Test run no.: 299
+Test name: training,Date: 3/06/2026,Time: 12:04:52 PM
+,,
+Absorbance,Absorbance values are pathlength corrected based on waterpeak!,
+,,
+Well,Content,Raw Data (280)
+B01,Sample X1,11.823
+C01,Sample X1,14.046
+D01,Sample X13,13.175
+E01,Sample X13,14.084
+F01,Sample X25,12.748
+G01,Sample X25,13.035
