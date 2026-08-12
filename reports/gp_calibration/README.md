@@ -21,6 +21,8 @@ Median baseline NLPD was 0.228.
 Median GP NLPD improvement over baseline was -0.024.
 Median prediction Spearman rho was -0.177.
 Median correlation between predictive SD and absolute error was -0.093.
+The median 95% interval width was 1.159.
+This width was 80.5% of the observed response span.
 
 Coverage values come from retrospective out-of-fold predictions.
 They do not reproduce the historical round-by-round acquisition models.
