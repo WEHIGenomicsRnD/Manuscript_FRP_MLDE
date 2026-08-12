@@ -6,8 +6,6 @@ variant folds with folds grouped by residue position. Scaling and PCA follow
 the campaign notebooks. Predictive intervals include the GP likelihood noise.
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 import math

@@ -1,6 +1,9 @@
 # GP calibration analysis
 
-Run the retrospective calibration analysis from the repository root.
+Open `notebooks/analysis/gp_calibration.ipynb` for the interactive analysis.
+The notebook exposes its configuration and displays each diagnostic figure.
+
+The command-line version remains available for automated runs.
 
 ```bash
 MPLCONFIGDIR=/tmp/mpl-gp-calibration \
