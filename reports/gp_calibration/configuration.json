@@ -1,0 +1,13 @@
+{
+  "n_unique_single_mutants": 71,
+  "n_positions": 52,
+  "target": "Weighted_Activity",
+  "repeats": 20,
+  "folds": 5,
+  "pca_components": 3,
+  "feature_preprocessing": "StandardScaler and PCA fit on the full unlabelled candidate catalogue",
+  "outcome_transform": "none",
+  "seed": 123,
+  "gp_kernel": "RBF",
+  "gp_noise": "learned homoskedastic Gaussian likelihood"
+}
