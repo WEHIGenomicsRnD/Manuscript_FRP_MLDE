@@ -5,6 +5,9 @@ Self-contained inputs for `notebooks/benchmark/simple_convergence_analysis.ipynb
 ensemble/non-GP methods vs random search, across 10 ProteinGym fitness
 landscapes).
 
+The 191-landscape rerun read by `notebooks/benchmark/bo_baselines_pg.ipynb` lives in
+`baselines_191/` (provenance in `baselines_191/README.md`).
+
 Copied from the `mlde_prot` repo:
 
 - `bo/{ds}/` — from `notebooks/features/baselines/results/bo/{ds}/`, produced by
@@ -42,9 +45,3 @@ curves, and the pooled boxplots) filters this down to 4 conditions:
 `random_baseline`, `plm_pca_rbf` (focal GP method), `evolvepro_rf`,
 `alde_xgb_ucb`. The remaining 5 are still shown in the per-dataset bar chart
 and the heatmaps (§4-7), which intentionally use the full condition set.
-
-## Datasets (10)
-
-`spg1` (SPG1_STRSG), `a4d664` (A4D664_9INFA), `f7ybw8` (F7YBW8_MESOW), `cbs`
-(CBS_HUMAN), `ccr5` (CCR5_HUMAN), `msh2` (MSH2_HUMAN), `grb2` (GRB2_HUMAN),
-`phot` (PHOT_CHLRE / CreiLOV), `ncap` (NCAP_I34A1), `rask` (RASK_HUMAN).
