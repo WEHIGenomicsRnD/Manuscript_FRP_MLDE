@@ -1,5 +1,16 @@
 # batch_size data
 
+Two copies of the same fine batch-size sweep, at two scales:
+
+- `bo/{ds}/` — the nine shared landscapes, 25 seeds, read by
+  `notebooks/batch_size/convergence_analysis.ipynb`. Documented below.
+- `finebatch_191/` — the full 191-landscape set, 10 seeds, read by
+  `notebooks/batch_size/bo_batchsize_pg.ipynb`. Provenance in its own
+  `README.md`; that notebook also reads the oracle from
+  `../benchmark/baselines_191/`.
+
+The rest of this file describes `bo/{ds}/` only.
+
 Self-contained inputs for `notebooks/batch_size/convergence_analysis.ipynb`
 (batch-size / BO-convergence benchmark — the batch-schedule companion to
 `priors_mean`).

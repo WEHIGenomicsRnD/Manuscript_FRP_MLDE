@@ -116,3 +116,4 @@ notebooks/**/*.pkl
 
 # Local symlink to Overleaf manuscript repo (not part of this repo)
 manuscript
+.bwrap-writable
