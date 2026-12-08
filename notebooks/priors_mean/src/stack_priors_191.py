@@ -107,7 +107,7 @@ SCORES_SCHEMA = pa.schema(
         ("pmms_score", pa.float32()),
         ("pmms_corrected", pa.float32()),
         ("esmif_llr", pa.float32()),
-        ("pmms_corrected_scrambled", pa.float32()),
+        ("pmms_score_scrambled", pa.float32()),
         ("esmif_llr_scrambled", pa.float32()),
         ("DMS_score", pa.float64()),
     ]
@@ -117,7 +117,7 @@ PRIOR_SCORE_COLUMNS = [
     "pmms_score",
     "pmms_corrected",
     "esmif_llr",
-    "pmms_corrected_scrambled",
+    "pmms_score_scrambled",
     "esmif_llr_scrambled",
 ]
 #: Largest per-assay Spearman rho shift the float32 cast may introduce. Ties broken

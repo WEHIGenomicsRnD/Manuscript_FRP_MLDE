@@ -95,7 +95,7 @@ SCORE_LABELS: dict[str, str] = {
     "pmms_score": "pMMS",
     "pmms_corrected": "pMMS (corrected)",
     "esmif_llr": "ESM-IF1 LLR",
-    "pmms_corrected_scrambled": "Scrambled pMMS",
+    "pmms_score_scrambled": "Scrambled pMMS",
     "esmif_llr_scrambled": "Scrambled ESM-IF1",
 }
 
@@ -105,7 +105,7 @@ SCORE_CONDITION_MAP: dict[str, str] = {
     "pmms_score": "uncorrected_pmms",
     "pmms_corrected": "corrected_pmms",
     "esmif_llr": "esmif",
-    "pmms_corrected_scrambled": "scrambled_pmms",
+    "pmms_score_scrambled": "scrambled_pmms",
     "esmif_llr_scrambled": "scrambled_esmif",
 }
 
