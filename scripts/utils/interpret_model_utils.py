@@ -1691,3 +1691,141 @@ def plot_error_distribution(
     ax.set_title(f'{model_name} Residuals')
     ax.legend()
     ax.grid(True, alpha=0.3, axis='y')
+
+
+def plot_additive_baseline_panel(
+    ax,
+    measured: np.ndarray,
+    additive: np.ndarray,
+    labels: np.ndarray,
+    highlight_id: Optional[str] = None,
+    point_color: str = "mediumpurple",
+    highlight_color: str = "gold",
+) -> Dict[str, float]:
+    """
+    Draw the manuscript-style additive-baseline agreement panel.
+
+    Measured brightness on x, additive prediction on y, shared square limits so
+    the identity line reads at 45 degrees, and a boxed statistics annotation in
+    the style used by the pMMS correlation panel. One named variant may be
+    highlighted; its identifier is rendered in manuscript mutation notation
+    (hyphen-joined) regardless of the underscore-joined Sample_ID.
+
+    Parameters
+    ----------
+    ax : matplotlib.axes.Axes
+        Axes to draw on.
+    measured : np.ndarray
+        Measured FI brightness, shape (n_samples,).
+    additive : np.ndarray
+        Additive-baseline predicted FI brightness, shape (n_samples,).
+    labels : np.ndarray
+        Sample identifiers aligned with `measured`/`additive`, shape (n_samples,).
+    highlight_id : Optional[str]
+        Sample identifier to highlight, as it appears in `labels`. Default: None.
+    point_color : str
+        Face colour for the population of variants. Default: "mediumpurple".
+    highlight_color : str
+        Face colour for the highlighted variant. Default: "gold".
+
+    Returns
+    -------
+    Dict[str, float]
+        Keys: "pearson_r", "pearson_p", "r2", "n".
+
+    Raises
+    ------
+    ValueError
+        If the inputs differ in length, or `highlight_id` is absent from `labels`.
+
+    Notes
+    -----
+    Assumes the global plot style is already applied; sets no font sizes.
+    """
+    measured = np.asarray(measured, dtype=float)
+    additive = np.asarray(additive, dtype=float)
+    labels = np.asarray(labels)
+
+    if not (len(measured) == len(additive) == len(labels)):
+        raise ValueError(
+            "measured, additive and labels must be the same length; got "
+            f"{len(measured)}, {len(additive)}, {len(labels)}"
+        )
+
+    pearson_r, pearson_p = pearsonr(measured, additive)
+    stats = {
+        "pearson_r": float(pearson_r),
+        "pearson_p": float(pearson_p),
+        "r2": float(r2_score(measured, additive)),
+        "n": int(len(measured)),
+    }
+
+    # Shared limits: the identity line is only interpretable on equal scales.
+    # Clamp the lower bound at zero - normalized brightness cannot be negative -
+    # so no panel area is spent below the data.
+    data_min = float(min(measured.min(), additive.min()))
+    data_max = float(max(measured.max(), additive.max()))
+    pad = (data_max - data_min) * 0.06
+    lim = [max(0.0, data_min - pad), data_max + pad]
+
+    ax.plot(lim, lim, "k--", lw=2, alpha=0.5, label="Additive expectation")
+    ax.scatter(
+        measured,
+        additive,
+        s=80,
+        alpha=0.7,
+        c=point_color,
+        edgecolors="black",
+        linewidth=0.5,
+    )
+
+    if highlight_id is not None:
+        match = np.flatnonzero(labels == highlight_id)
+        if match.size == 0:
+            raise ValueError(
+                f"highlight_id {highlight_id!r} not found in labels; "
+                f"first few labels: {labels[:5].tolist()}"
+            )
+        idx = int(match[0])
+        ax.scatter(
+            measured[idx],
+            additive[idx],
+            s=160,
+            c=highlight_color,
+            edgecolors="black",
+            linewidth=1.2,
+            zorder=5,
+        )
+        # Anchor the label to the right edge, below the marker: the region
+        # under a strongly epistatic point is empty, whereas the band to its
+        # left holds the rest of the high-brightness variants.
+        offset = (lim[1] - lim[0]) * 0.03
+        ax.annotate(
+            highlight_id.replace("_", "-"),
+            xy=(lim[1], additive[idx] - offset),
+            ha="right",
+            va="top",
+            fontweight="bold",
+        )
+
+    # Statistics box, matching the pMMS panel: opaque and bold so it stays
+    # legible once the panel is shrunk into a composite figure.
+    ax.text(
+        0.95,
+        0.05,
+        f"Pearson r = {stats['pearson_r']:.2f}\n$R^2$ = {stats['r2']:.2f}\nn = {stats['n']}",
+        transform=ax.transAxes,
+        verticalalignment="bottom",
+        horizontalalignment="right",
+        fontweight="bold",
+        bbox=dict(boxstyle="round", facecolor="white", edgecolor="black", alpha=0.85),
+    )
+
+    ax.set_xlabel("Measured FI brightness")
+    ax.set_ylabel("Additive prediction")
+    ax.set_xlim(lim)
+    ax.set_ylim(lim)
+    ax.set_aspect("equal", adjustable="box")
+    ax.legend(loc="upper left")
+
+    return stats
