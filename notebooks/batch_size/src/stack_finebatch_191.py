@@ -26,14 +26,17 @@ Usage
 
 from __future__ import annotations
 
-import hashlib
+import sys
 from pathlib import Path
 
 import pandas as pd
 import pyarrow as pa
-import pyarrow.parquet as pq
 
 REPO_ROOT = Path("/vast/projects/G000448_Protein_Design/Repos/Manuscript_FRP_MLDE")
+if str(REPO_ROOT / "src") not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT / "src"))
+
+from frp_mlde.data.vendor import selected_assays, stack_assays, write_checksums  # noqa: E402
 MLDE_PROT_ROOT = Path("/vast/projects/G000448_Protein_Design/Repos/mlde_prot")
 SOURCE_BO_DIR = MLDE_PROT_ROOT / "notebooks/batch_size/nextflow_bo_finebatch/results/bo"
 MANIFEST_CSV = MLDE_PROT_ROOT / "data/example/raw/proteingym/benchmark_manifest.csv"
@@ -77,50 +80,6 @@ CONVERGENCE_SCHEMA = pa.schema(
 )
 
 
-def selected_assays(manifest_csv: Path) -> list[str]:
-    """DMS_ids flagged ``in_sweep & in_prior`` in the ProteinGym benchmark manifest."""
-    manifest = pd.read_csv(manifest_csv, usecols=["DMS_id", "in_sweep", "in_prior"])
-    selected = manifest.loc[manifest["in_sweep"] & manifest["in_prior"], "DMS_id"]
-    return sorted(selected)
-
-
-def sha256(path: Path) -> str:
-    """Hex sha256 digest of a file, read in 1 MiB blocks."""
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for block in iter(lambda: handle.read(1 << 20), b""):
-            digest.update(block)
-    return digest.hexdigest()
-
-
-def read_assay(path: Path, assay: str, schema: pa.Schema) -> pd.DataFrame:
-    """One assay's table, with its columns and `dataset` column validated."""
-    frame = pd.read_csv(path)
-    if list(frame.columns) != schema.names:
-        raise ValueError(f"{path}: columns {list(frame.columns)} != {schema.names}")
-    if set(frame["dataset"]) != {assay}:
-        raise ValueError(
-            f"{path}: dataset column {sorted(set(frame['dataset']))} != folder {assay}"
-        )
-    return frame
-
-
-def stack(
-    assays: list[str], filename: str, schema: pa.Schema, destination: Path
-) -> tuple[int, dict[Path, str]]:
-    """Write one parquet file, one row group per assay; return rows and source digests."""
-    n_rows = 0
-    digests: dict[Path, str] = {}
-    with pq.ParquetWriter(destination, schema, compression="zstd") as writer:
-        for assay in assays:
-            path = SOURCE_BO_DIR / assay / filename
-            digests[path] = sha256(path)
-            frame = read_assay(path, assay, schema)
-            writer.write_table(pa.Table.from_pandas(frame, schema=schema, preserve_index=False))
-            n_rows += len(frame)
-    return n_rows, digests
-
-
 def check_design(results: pd.DataFrame, convergence: pd.DataFrame) -> None:
     """Fail unless the vendored copy is the complete 191 x 11 x 10 design."""
     campaigns = N_ASSAYS * N_CONDITIONS * N_SEEDS
@@ -150,26 +109,26 @@ def main() -> None:
         raise FileNotFoundError(f"no sweep output for {len(missing)} assays: {missing[:5]}")
 
     DEST_DIR.mkdir(parents=True, exist_ok=True)
-    n_results, results_digests = stack(
-        assays, "results_all_seeds.csv", RESULTS_SCHEMA, RESULTS_PARQUET
+    n_results, results_digests = stack_assays(
+        assays, SOURCE_BO_DIR, "results_all_seeds.csv", RESULTS_SCHEMA, RESULTS_PARQUET
     )
-    n_convergence, convergence_digests = stack(
-        assays, "convergence_all_seeds.csv.gz", CONVERGENCE_SCHEMA, CONVERGENCE_PARQUET
+    n_convergence, convergence_digests = stack_assays(
+        assays,
+        SOURCE_BO_DIR,
+        "convergence_all_seeds.csv.gz",
+        CONVERGENCE_SCHEMA,
+        CONVERGENCE_PARQUET,
     )
     check_design(pd.read_parquet(RESULTS_PARQUET), pd.read_parquet(CONVERGENCE_PARQUET))
 
-    lines = [
-        f"{digest}  {path.relative_to(SOURCE_BO_DIR)}"
-        for path, digest in sorted({**results_digests, **convergence_digests}.items())
-    ]
-    CHECKSUMS.write_text(
-        f"# sha256 of the source files under {SOURCE_BO_DIR}\n" + "\n".join(lines) + "\n"
+    n_sources = write_checksums(
+        {**results_digests, **convergence_digests}, SOURCE_BO_DIR, CHECKSUMS
     )
 
     print(f"{len(assays)} assays")
     print(f"{RESULTS_PARQUET.relative_to(REPO_ROOT)}: {n_results:,} rows")
     print(f"{CONVERGENCE_PARQUET.relative_to(REPO_ROOT)}: {n_convergence:,} rows")
-    print(f"{CHECKSUMS.relative_to(REPO_ROOT)}: {len(lines)} source files")
+    print(f"{CHECKSUMS.relative_to(REPO_ROOT)}: {n_sources} source files")
 
 
 if __name__ == "__main__":
