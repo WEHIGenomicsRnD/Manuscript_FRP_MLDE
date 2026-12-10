@@ -36,6 +36,7 @@ dependencies:
       - esm  # ems3
       - pymoo>=0.6.0
       - xgboost  # CPU-only version via pip
+      - rliable==1.2.0  # Agarwal et al. 2021 IQM / stratified bootstrap / performance profiles
       #- fair-esm Tom Hill used ESM2
 
 # Install as micromamba create -p /vast/projects/G000448_Protein_Design/Repos/Manuscript_FRP_MLDE/.micromamba/envs/mlde_gpu -f environment_gpu.yml
