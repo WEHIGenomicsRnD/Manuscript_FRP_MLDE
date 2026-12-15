@@ -1,5 +1,20 @@
 # priors_mean data
 
+Two copies of the zero-shot GP prior-mean benchmark, at two scales:
+
+- `bo/{ds}/` + `scores/{ds}_scores_dms.csv` — the nine shared landscapes, read by
+  `notebooks/priors_mean/zero_shot_prior_analysis.ipynb`. Documented below.
+- `priors_191/` — the full 191-landscape set, 10 seeds, read by
+  `notebooks/priors_mean/bo_priors_pg.ipynb`. Provenance in its own `README.md`;
+  that notebook also reads the oracle from `../benchmark/baselines_191/`.
+
+The two are **not** interchangeable: `priors_191/` scores ESM-IF1 from ProteinGym's
+AF2 models over the structure's covered span, while the nine-landscape copy used each
+dataset's own structure file. For CreiLOV that is rho = 0.472 against DMS here and
+0.596 there; the pMMS scores are identical between them.
+
+The rest of this file describes the nine-landscape copy only.
+
 Self-contained inputs for `notebooks/priors_mean/zero_shot_prior_analysis.ipynb`
 (zero-shot GP prior-mean Bayesian-optimization benchmark).
 
