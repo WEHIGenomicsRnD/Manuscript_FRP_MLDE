@@ -29,6 +29,14 @@ class BenjaminiHochbergResult(TypedDict):
     n_comparisons: int
 
 
+class HolmResult(TypedDict):
+    """Return type for Holm step-down correction."""
+
+    adjusted_p_values: list[float]
+    significant: list[bool]
+    n_comparisons: int
+
+
 class NormalityTestResult(TypedDict):
     """Return type for normality testing."""
 
@@ -174,6 +182,40 @@ def apply_benjamini_hochberg(
     return {
         "adjusted_p_values": adjusted_original.tolist(),
         "significant": significant.tolist(),
+        "n_comparisons": n_comparisons,
+    }
+
+
+def apply_holm(p_values: list[float], alpha: float = 0.05) -> HolmResult:
+    """Apply Holm step-down family-wise error-rate correction.
+
+    Controls the probability of *any* false rejection, where
+    :func:`apply_benjamini_hochberg` controls the expected proportion of them. Holm is
+    the convention when a set of methods is compared against one control method over
+    multiple datasets (Demsar 2006, JMLR; Garcia & Herrera 2008, JMLR), so it is the
+    correction used for the benchmark notebooks' post-hoc Wilcoxon tests.
+
+    The adjusted p-value of the i-th smallest of ``n`` p-values is ``(n - i) * p``,
+    made monotone by a running maximum and capped at 1.
+    """
+    _validate_fraction(alpha, "alpha")
+    values = _validate_p_values(p_values)
+
+    n_comparisons = int(len(values))
+    sorted_indices = np.argsort(values)
+    sorted_p = values[sorted_indices]
+
+    multipliers = np.arange(n_comparisons, 0, -1, dtype=float)
+    adjusted_sorted = np.minimum(
+        np.maximum.accumulate(multipliers * sorted_p), 1.0
+    )
+
+    adjusted_original = np.empty(n_comparisons, dtype=float)
+    adjusted_original[sorted_indices] = adjusted_sorted
+
+    return {
+        "adjusted_p_values": adjusted_original.tolist(),
+        "significant": (adjusted_original < alpha).tolist(),
         "n_comparisons": n_comparisons,
     }
 
