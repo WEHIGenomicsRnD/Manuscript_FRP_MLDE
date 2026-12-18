@@ -267,7 +267,7 @@ def plot_score_comparison_rows(
         hb = ax.hexbin(x, y, gridsize=gridsize, mincnt=1, bins="log", cmap=_condition_cmap(cond),
                         linewidths=0, rasterized=True)
         cb = fig.colorbar(hb, cax=cb_ax)
-        cb.set_label(f"log₁₀ count – {label}", fontsize=18)
+        cb.set_label(label, fontsize=18)
         rho, _ = stats.spearmanr(x, y)
         ax.annotate(
             f"ρ = {rho:.2f}",

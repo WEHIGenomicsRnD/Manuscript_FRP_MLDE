@@ -14,6 +14,7 @@ from scipy import stats
 from scripts.utils.statistical_utils import (
     apply_benjamini_hochberg,
     apply_bonferroni_correction,
+    apply_holm,
     calculate_correlation_metrics,
     calculate_prediction_interval,
     correlation_with_diagnostics,
@@ -98,6 +99,45 @@ class TestBenjaminiHochberg:
         """Test that invalid FDR alpha raises error."""
         with pytest.raises(ValueError, match="alpha"):
             apply_benjamini_hochberg([0.01, 0.02], alpha=0.0)
+
+
+class TestHolm:
+    """Tests for Holm step-down family-wise error-rate correction."""
+
+    def test_holm_known_values(self):
+        """Adjusted p-values follow (n - i) * p, made monotone and capped at 1."""
+        result = apply_holm([0.001, 0.01, 0.02, 0.04], alpha=0.05)
+
+        # 4*0.001, 3*0.01, 2*0.02, 1*0.04 -> the last two tie at 0.04 after the running max
+        assert result["adjusted_p_values"] == pytest.approx([0.004, 0.03, 0.04, 0.04])
+        assert result["n_comparisons"] == 4
+
+    def test_holm_order_independent(self):
+        """The adjustment follows each p-value, not its position in the list."""
+        ordered = apply_holm([0.001, 0.01, 0.02, 0.04])["adjusted_p_values"]
+        shuffled = apply_holm([0.02, 0.04, 0.001, 0.01])["adjusted_p_values"]
+
+        assert shuffled == pytest.approx([ordered[2], ordered[3], ordered[0], ordered[1]])
+
+    def test_holm_is_conservative_against_bh(self):
+        """Holm controls FWER, so it never reports a smaller q than BH."""
+        p_values = [0.001, 0.01, 0.02, 0.04, 0.3]
+        holm = apply_holm(p_values)["adjusted_p_values"]
+        bh = apply_benjamini_hochberg(p_values)["adjusted_p_values"]
+
+        assert all(h >= b - 1e-12 for h, b in zip(holm, bh))
+
+    def test_holm_capped_at_one(self):
+        """Large p-values saturate at 1.0 rather than exceeding it."""
+        result = apply_holm([0.5, 0.6, 0.7], alpha=0.05)
+
+        assert all(p <= 1.0 for p in result["adjusted_p_values"])
+        assert not any(result["significant"])
+
+    def test_holm_invalid_alpha_raises(self):
+        """Test that invalid alpha raises error."""
+        with pytest.raises(ValueError, match="alpha"):
+            apply_holm([0.01, 0.02], alpha=0.0)
 
 
 class TestNormalityTest:
