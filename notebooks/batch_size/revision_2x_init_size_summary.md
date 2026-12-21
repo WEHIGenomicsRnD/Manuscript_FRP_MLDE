@@ -88,7 +88,8 @@ surrogate".
 
 - **Pool exhaustion.** Pool fraction consumed by the 480-evaluation budget: median 0.198, max
   0.932. 82 of 190 assays exceed the 25% threshold and are excluded from the primary analysis.
-  `rho_vs_pool_fraction.png` shows the mechanism: rho collapses toward zero as the pool fraction
+  `rho_vs_pool_fraction_{final_best,cum_mean_guided,top1_precision}.png` show the mechanism: rho
+  collapses toward zero as the pool fraction
   rises. On the full set the conclusions are unchanged in direction but attenuated (final best
   rho -0.500 at `n_init = 24` against -0.709; best−worst 0.024 against 0.043).
 - **NaN rho.** On the primary stratum 1 assay gave an undefined rho, in exactly one cell: final
