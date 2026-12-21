@@ -1,8 +1,10 @@
 # batch-size sweep data (fixed initial design, 190 landscapes)
 
-Self-contained inputs for `notebooks/batch_size/bo_batchsize_pg.ipynb`: the acquisition
+The sweep inputs for `notebooks/batch_size/bo_batchsize_pg.ipynb`: the acquisition
 batch-size sweep with a **fixed initial design** and a fixed guided budget of 384
-evaluations, across 190 ProteinGym DMS landscapes.
+evaluations, across 190 ProteinGym DMS landscapes. These are the campaign outputs only;
+the notebook also needs the oracle and the ProteinGym reference, which are **not** in
+version control (see "Oracle and reference" below).
 
 This replaces the earlier fixed-total-budget sweep in which `n_init == batch_size`. In
 that design a large batch spent a large share of its 384 evaluations on the random
@@ -30,9 +32,21 @@ schema one row group per assay, and fails unless the vendored copy is the comple
 Per-source digests are in `bo/SOURCE_SHA256SUMS`; check them with
 `sha256sum -c SOURCE_SHA256SUMS` run inside `<src>`.
 
-The notebook also reads the **oracle** and the ProteinGym reference from
-`../../benchmark/baselines_191/{oracle,reference}/` rather than keeping a second copy, so
-all three simulation figures normalise identically.
+## Oracle and reference
+
+The notebook also reads the **oracle** (`oracle/<DMS_id>/oracle.csv.gz`, the full-landscape
+DMS scores) and the ProteinGym reference (`reference/DMS_substitutions.csv`) from
+`../../benchmark/baselines_191/`, rather than keeping a second copy, so all three
+simulation figures normalise identically.
+
+**Those two directories are not tracked by git** and are not gitignored either: only
+`README.md`, `bo/SOURCE_SHA256SUMS` and the two `bo/*.parquet` under
+`data/benchmark/baselines_191/` are in version control. A fresh clone therefore cannot
+execute the notebook until they are restored, and they carry no checksum record here,
+although they set every min-max and q1-q99 normalisation, the 99th-percentile top-1%
+threshold, `n_variants`, and through it the pool fraction that defines the primary
+108-assay stratum. They come from the ProteinGym substitution benchmark; restore them
+before re-running any of the three simulation notebooks.
 
 **Producing pipeline.** mlde_prot `notebooks/batch_size/nextflow_bo_initsweep/` (a fork of
 `nextflow_bo_finebatch` with its own scratch, work and output dirs), launched as
