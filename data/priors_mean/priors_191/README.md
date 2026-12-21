@@ -1,24 +1,24 @@
-# priors_191 data
+# prior-mean sweep data (190 landscapes)
 
 Self-contained inputs for `notebooks/priors_mean/bo_priors_pg.ipynb` (zero-shot GP
-prior-mean benchmark across 191 ProteinGym DMS landscapes). It supersedes the 9-landscape
+prior-mean benchmark across 190 ProteinGym DMS landscapes). It supersedes the 9-landscape
 `notebooks/priors_mean/zero_shot_prior_analysis.ipynb`, which is retired: its `../scores/`
 copy still carries the corrected-pMMS scramble `pmms_corrected_scrambled`, which the shared
 `frp_mlde.priors_mean.config` maps no longer list.
 
-Written by `notebooks/priors_mean/src/stack_priors_191.py` (run 2026-12-08), which also
+Written by `notebooks/priors_mean/src/stack_priors_190.py` (run 2026-12-21), which also
 writes a `SOURCE_SHA256SUMS` beside each table: the sha256 of every source file it read.
 No value was altered — the stacker validates each file's column names and `dataset`
 column, writes a fixed schema one row group per assay, and fails unless the vendored copy
-is the complete 191 x 7 x 10 design. Re-running it reproduces the files.
+is the complete 190 x 7 x 20 design. Re-running it reproduces the files.
 
 ## Source
 
 | Copy | Source | Rows |
 |---|---|---|
-| `bo/results_all_seeds.parquet` | 191 x `<bo>/<DMS_id>/results_all_seeds.csv` | 13,370 |
-| `bo/convergence_all_seeds.parquet` | 191 x `<bo>/<DMS_id>/convergence_all_seeds.csv.gz` | 5,134,080 |
-| `scores/zero_shot_scores.parquet` | `<pre>/zero_shot_scores.parquet` + the vendored oracle | 1,908,296 |
+| `bo/results_all_seeds.parquet` | 190 x `<bo>/<DMS_id>/results_all_seeds.csv` | 26,600 |
+| `bo/convergence_all_seeds.parquet` | 190 x `<bo>/<DMS_id>/convergence_all_seeds.csv.gz` | 10,214,400 |
+| `scores/zero_shot_scores.parquet` | `<pre>/zero_shot_scores.parquet` + the vendored oracle | 1,907,494 |
 
 `<bo>` = `/vast/projects/G000448_Protein_Design/Repos/mlde_prot/notebooks/priors_mean/results/bo`,
 `<pre>` = the same repo's `notebooks/priors_mean/results/precompute`. Check the digests with
@@ -31,8 +31,8 @@ all three simulation figures normalize identically. Provenance for those files i
 
 **mlde_prot git state.** The sweep's outputs are not version-controlled in mlde_prot
 (`notebooks/priors_mean/results/` is untracked). HEAD at launch was `334bff3`
-(2026-12-08 09:29, "chnaged scrambled pMMS from corrected to raw"); Nextflow recorded the
-script as revision `eaa97732db`.
+`12472a1` (2026-12-18 14:01, "commit and push branch"); Nextflow recorded the script as
+revision `eaa97732db`.
 
 **Producing pipelines.** Both in mlde_prot `notebooks/priors_mean/`, run as
 `nextflow run main.nf -profile slurm -resume`, Nextflow 25.10.0.
@@ -41,11 +41,11 @@ script as revision `eaa97732db`.
 |---|---|---|---|
 | `nextflow_precompute` | `loquacious_angela` | 2026-11-26 13:27 | **OK** 2026-11-27 23:44. 961 succeeded, 37 cached, 1 failed + 1 ignored — both `COMPUTE_ESMIF (SPG1_STRSG_Olson_2014)`, the timeout behind that assay's exclusion. Produced every score column except `pmms_score_scrambled` |
 | precompute scramble step | (local, no Nextflow run) | 2026-12-08 | the pipeline's own `SCRAMBLE_PMMS`/`CONSOLIDATE`/`COMBINE` code run on `loquacious_angela`'s scores to add `pmms_score_scrambled` (seed-42 permutation of raw `pmms_score`); promoted into `<pre>` on 2026-12-08, all other columns byte-identical to the 2026-11-28 build |
-| `nextflow_bo` | `compassionate_aryabhata` (SLURM job 31553393) | 2026-12-08 09:29 | **OK** 11:28. 14,131 tasks succeeded, nothing cached, so this run produced every campaign vendored here. Its `CONSOLIDATE` tasks wrote the files copied here |
+| `nextflow_bo` | `sad_woese` (SLURM job 31784947) | 2026-12-18 14:21 | **OK** 2026-12-19 21:56, after 1 d 7 h 35 m. 28,061 tasks succeeded, nothing cached, so this 20-seed run produced every campaign vendored here and supersedes the 10-seed `compassionate_aryabhata` run of 2026-12-08. Its `CONSOLIDATE` tasks wrote the files copied here |
 
 Params: the `nextflow_bo/nextflow.config` defaults, no overrides.
 `assay_manifest = data/example/raw/proteingym/benchmark_manifest.csv` (`in_prior`, 199
-assays), `min_variants = 384`, `n_seeds = 10`, `n_init = batch_size = 24`,
+assays), `min_variants = 384`, `n_seeds = 20`, `n_init = batch_size = 24`,
 `n_iterations = 15`, embeddings `embeddings_esm2_650M` (ESM2-650M, PCA-10), RBF-kernel GP
 with UCB (`beta = 2.0`), and the seven `conditions` below.
 
@@ -57,7 +57,7 @@ priors_191/
 ├── bo/
 │   ├── results_all_seeds.parquet       # 1 row per campaign
 │   ├── convergence_all_seeds.parquet   # 1 row per evaluation
-│   └── SOURCE_SHA256SUMS               # sha256 of the 382 source files
+│   └── SOURCE_SHA256SUMS               # sha256 of the 380 source files
 └── scores/
     ├── zero_shot_scores.parquet        # 1 row per scored variant
     └── SOURCE_SHA256SUMS
@@ -80,12 +80,12 @@ random initial variants, then 15 BO rounds of 24.
 | `scrambled_esmif` | ESM-IF1 LLR, shuffled the same way | negative control (rho ~ 0) |
 | `oracle_dms` | the true DMS score | positive control / upper bound (rho = 1 by construction) |
 
-191 assays x 7 conditions x 10 seeds (42-51) = 13,370 campaigns, and
-13,370 x 384 = 5,134,080 evaluation rows.
+190 assays x 7 conditions x 20 seeds (42-61) = 26,600 campaigns, and
+26,600 x 384 = 10,214,400 evaluation rows.
 
 `bo/results_all_seeds.parquet`:
 
-- `dataset`: ProteinGym `DMS_id`; `condition`: one of the seven; `seed`: 42-51.
+- `dataset`: ProteinGym `DMS_id`; `condition`: one of the seven; `seed`: 42-61.
 - `final_best`: best raw `DMS_score` found in the 384 evaluations.
 - `n_evaluations`: 384.
 - `alpha_trajectory`: JSON list of the learned prior weight alpha, one value per BO round
@@ -116,17 +116,18 @@ score-vs-DMS panels:
 Two differences from the source table: the `sequence` column is dropped (it was most of
 the source file's 974 MB), and the five score columns are stored as **float32**. They
 enter the analysis only through rank correlations, and the stacker checks the cast: across
-all 191 assays and five priors the largest shift in a per-assay Spearman rho is
+all 190 assays and five priors the largest shift in a per-assay Spearman rho is
 **5.3e-06**, against figures that report rho to two decimals.
 
 ## Assay selection and exclusions
 
 The sweep ran the 199 assays flagged `in_prior` in mlde_prot's ProteinGym manifest
-(`data/example/raw/proteingym/benchmark_manifest.{csv,md}`). Vendored here are the **191**
-that are also `in_sweep`, the set the baselines benchmark and the batch-size sweep report
-on; the parquets hold exactly these 191 and nothing to filter later.
+(`data/example/raw/proteingym/benchmark_manifest.{csv,md}`). Vendored here are the **190**
+of the shared landscape set (`frp_mlde.data.vendor.selected_assays`), the set the
+baselines benchmark and the batch-size sweep report on; the parquets hold exactly these
+190 and nothing to filter later.
 
-The eight assays dropped are all `in_sweep = False` with `exclusion_reason = budget`:
+Eight of the nine assays dropped are `in_sweep = False` with `exclusion_reason = budget`:
 their variant pools (562-747) are smaller than the 778 those two sweeps need (384 budget +
 384 holdout + 10), while this sweep needs only 384. They ran here successfully and are
 left out solely so the three figures share one landscape set:
@@ -136,6 +137,11 @@ left out solely so the three figures share one landscape set:
 `TPOR_HUMAN_Bridgford_2020`, `VG08_BPP22_Tsuboyama_2023_2GP8`,
 `VKOR1_HUMAN_Chiasson_2020_activity`.
 
+The ninth is **`PIN1_HUMAN_Tsuboyama_2023_1I6C`**, which is `in_sweep && in_prior` and
+ran here successfully: its 802 variants are below the 874 the revised batch-size sweep
+needs, so that sweep never ran it and it is dropped here too, to keep one shared set. It
+is recorded in `frp_mlde.data.vendor.SHARED_EXCLUSIONS`.
+
 Going the other way, **`SPG1_STRSG_Olson_2014`** is `in_sweep` but not `in_prior`: its
 ESM-IF precompute timed out (`exclusion_reason = esmif-timeout`), so this sweep never ran
 it. That is a compute timeout, **not** a quality problem with the landscape — it is the
@@ -144,19 +150,17 @@ ran and dropped to match this set.
 
 ## Known caveats
 
-From `.nextflow.log` of `compassionate_aryabhata`: 135 failed attempts of `PRIOR_BO_RUN`,
-134 with exit status 137 (out of memory) — 98 on `HIS7_YEAST_Pokusaeva_2019`, 35 on
-`SPG1_STRSG_Wu_2016`, 1 on `PHOT_CHLRE_Chen_2023` — and one more on `SPG1_STRSG_Wu_2016`
-with no exit status, each retried with escalating memory until it succeeded. No task is
-missing and every campaign has 384 rows.
+`sad_woese` reports 124 failed task attempts (0.9%), each retried with escalating memory
+until it succeeded. No task is missing: the stacker fails unless every campaign has 384
+rows and every assay has all seven conditions.
 
-The six arms other than `scrambled_pmms` are seeded but not bit-reproducible against the
-previous run (`kickass_faraday`, 2026-11-29): `final_best` differs in 15 of 11,460
-campaigns (12 `no_prior`, 3 `corrected_pmms`, over 6 assays), and `alpha_trajectory`
-differs in 135 more (median largest per-round difference 8.6e-07, maximum 0.012). The largest per-assay seed-mean shift in
-`final_best` outside `scrambled_pmms` is 1.38 raw DMS units (`no_prior`).
+The run is a fresh 20-seed sweep, not a `-resume` top-up of the 10-seed
+`compassionate_aryabhata` run, and nothing was cached from it. Seeds 42-51 are therefore
+re-simulated rather than carried over; on the earlier pair of runs the six arms other
+than `scrambled_pmms` proved seeded but not bit-reproducible (`final_best` differed in 15
+of 11,460 campaigns), so small shifts against the 10-seed figures are expected on top of
+the ten added seeds. The 10-seed parquets this copy replaced were untracked, so no
+row-level comparison against them is possible.
 
-10 seeds, not the 25 of the 9-landscape predecessor: the pipeline was launched at 10 with
-the intention of topping up later by `-resume`, and the top-up has not been run. The
-notebook's unit of replication is the assay, with the seed mean taken within each assay,
-so the 191 landscapes carry the precision.
+20 seeds (42-61). The notebook's unit of replication is the assay, with the seed mean
+taken within each assay, so the 190 landscapes carry the precision.

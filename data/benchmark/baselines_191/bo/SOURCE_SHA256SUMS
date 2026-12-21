@@ -1,0 +1,3 @@
+# sha256 of the source files under /vast/projects/G000448_Protein_Design/Repos/mlde_prot/notebooks/features/baselines/results/bo
+a7e4a29668fd332a9de7223719e93541450d23bd2e05275593c9dba977cf3ac4  convergence_all_seeds.parquet
+5509632079200d39bb64ca57c41613be9e0d568f5e8eaf8c948fa96604dc66ac  results_all_seeds.parquet

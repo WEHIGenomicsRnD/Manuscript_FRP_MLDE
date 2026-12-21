@@ -23,15 +23,26 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 
-def selected_assays(manifest_csv: Path) -> list[str]:
-    """DMS_ids flagged ``in_sweep & in_prior`` in the ProteinGym benchmark manifest.
+#: Assays the manifest flags ``in_sweep & in_prior`` but the shared set still drops,
+#: mapped to why. ``PIN1_HUMAN_Tsuboyama_2023_1I6C`` has 802 variants, below the 874 the
+#: revised batch-size sweep needs (480-evaluation slice + 384 holdout + 10 pool), so that
+#: sweep never ran it; it is dropped from the other two figures as well so all three
+#: report on one landscape set. This is a pool-size limit, not a quality problem.
+SHARED_EXCLUSIONS: dict[str, str] = {
+    "PIN1_HUMAN_Tsuboyama_2023_1I6C": "pool of 802 variants is below the 874 the "
+    "revised batch-size sweep needs",
+}
 
-    This is the shared landscape set every simulation figure reports on; the two columns
-    stopped being nested, so both are required.
+
+def selected_assays(manifest_csv: Path) -> list[str]:
+    """DMS_ids flagged ``in_sweep & in_prior`` in the manifest, less :data:`SHARED_EXCLUSIONS`.
+
+    This is the shared landscape set every simulation figure reports on; the two manifest
+    columns stopped being nested, so both are required.
     """
     manifest = pd.read_csv(manifest_csv, usecols=["DMS_id", "in_sweep", "in_prior"])
     selected = manifest.loc[manifest["in_sweep"] & manifest["in_prior"], "DMS_id"]
-    return sorted(selected)
+    return sorted(set(selected) - set(SHARED_EXCLUSIONS))
 
 
 def sha256(path: Path) -> str:

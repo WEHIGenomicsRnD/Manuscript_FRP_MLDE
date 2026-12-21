@@ -1,56 +1,52 @@
-# finebatch_191 data
+# batch-size sweep data (fixed initial design, 190 landscapes)
 
-Self-contained inputs for `notebooks/batch_size/bo_batchsize_pg.ipynb` (acquisition batch-size
-sweep at a fixed 384-evaluation budget, across 191 ProteinGym DMS landscapes). The 9-landscape
-predecessor, `notebooks/batch_size/convergence_analysis.ipynb`, still reads `../bo/` and is
-unchanged.
+Self-contained inputs for `notebooks/batch_size/bo_batchsize_pg.ipynb`: the acquisition
+batch-size sweep with a **fixed initial design** and a fixed guided budget of 384
+evaluations, across 190 ProteinGym DMS landscapes.
 
-The sweep publishes one directory per assay; those 382 files were stacked into two parquets by
-`notebooks/batch_size/src/stack_finebatch_191.py` (run 2026-12-06), which also wrote
-`bo/SOURCE_SHA256SUMS`: the sha256 of every source file it read. No value was altered — the
-stacker validates the column names and the `dataset` column of each file and writes a fixed schema,
-one row group per assay. Re-running it reproduces both parquets.
+This replaces the earlier fixed-total-budget sweep in which `n_init == batch_size`. In
+that design a large batch spent a large share of its 384 evaluations on the random
+initial draw, so cumulative-mean fitness penalised large `b` for a reason unrelated to
+batch size — the objection raised in review. Here the initial design is held constant
+within a slice and identical across batch sizes for a given (assay, seed), so the arms
+are paired and the guided budget is equal. The old sweep is superseded, not a comparator:
+no old-vs-new contrast is computed anywhere.
+
+The 190 directories the sweep publishes were stacked into two parquets by
+`notebooks/batch_size/src/stack_initsweep_190.py` (run 2026-12-21), which also wrote
+`bo/SOURCE_SHA256SUMS`: the sha256 of every source file it read. No value was altered —
+the stacker validates each file's column names and `dataset` column, writes a fixed
+schema one row group per assay, and fails unless the vendored copy is the complete
+190 x 24 x 20 design. Re-running it reproduces both parquets.
 
 ## Source
 
-| Copy | Source (absolute path) | Bytes | sha256 |
-|---|---|---|---|
-| `bo/results_all_seeds.parquet` | 191 x `<src>/<DMS_id>/results_all_seeds.csv` | 751,508 | `aebd13987b6f36258d00a28c51e2b04945ba91c9d44af27535feb4502c6552a5` |
-| `bo/convergence_all_seeds.parquet` | 191 x `<src>/<DMS_id>/convergence_all_seeds.csv.gz` | 16,007,596 | `5e9fb92a9c67ec1cf216906da7816440359e63653ea7d8028b8fb3509bbbec59` |
+| Copy | Source | Rows |
+|---|---|---|
+| `bo/results_all_seeds.parquet` | 190 x `<src>/<DMS_id>/results_all_seeds.csv` | 91,200 |
+| `bo/convergence_all_seeds.parquet` | 190 x `<src>/<DMS_id>/convergence_all_seeds.csv.gz` | 40,492,800 |
 
-`<src>` = `/vast/projects/G000448_Protein_Design/Repos/mlde_prot/notebooks/batch_size/nextflow_bo_finebatch/results/bo`.
+`<src>` = `/vast/projects/G000448_Protein_Design/Repos/mlde_prot/notebooks/batch_size/nextflow_bo_initsweep/results/bo`.
 Per-source digests are in `bo/SOURCE_SHA256SUMS`; check them with
 `sha256sum -c SOURCE_SHA256SUMS` run inside `<src>`.
 
 The notebook also reads the **oracle** and the ProteinGym reference from
-`../../benchmark/baselines_191/{oracle,reference}/` rather than keeping a second copy: that
-vendored oracle covers exactly these 191 assays, so the batch-size and baselines figures normalize
-identically. Provenance for those files (ProteinGym v1.3, checksums) is in
-`data/benchmark/baselines_191/README.md`.
+`../../benchmark/baselines_191/{oracle,reference}/` rather than keeping a second copy, so
+all three simulation figures normalise identically.
 
-**mlde_prot git state.** The sweep's outputs are not version-controlled in mlde_prot
-(`notebooks/batch_size/nextflow_bo_finebatch/results/` is untracked). At launch time HEAD was
-`fc0c2da` ("Never replace a published PLM-PCA cache file", 2026-11-29 15:19, four minutes before
-the run started). `main.nf` has changed once since, in `09ca91e` (2026-12-04), and that diff is one
-line of help text — no pipeline logic. Nextflow script revision `60942c98e2`.
+**Producing pipeline.** mlde_prot `notebooks/batch_size/nextflow_bo_initsweep/` (a fork of
+`nextflow_bo_finebatch` with its own scratch, work and output dirs), launched as
+`nextflow run main.nf -profile slurm -resume`, Nextflow 25.10.0, SLURM job **31783858**,
+run name `special_aryabhata`, script revision `4a4b8f9e49`. It started 2026-12-18 and
+completed **2026-12-19 23:02:32** after 1 d 8 h 58 m: 98,991 tasks succeeded, 500 failed
+attempts (0.8%), each retried to success. mlde_prot HEAD at launch was `12472a1`
+(2026-12-18 14:01).
 
-**Producing pipeline.** mlde_prot `notebooks/batch_size/nextflow_bo_finebatch/` (a fork of
-`nextflow_bo` with its own scratch, work and output dirs), launched as
-`nextflow run main.nf -profile slurm -resume`, Nextflow 25.10.0. Session UUID
-`2eed3e29-1524-417f-a350-7a643f83f837` (from `nextflow_bo_finebatch/.nextflow.log`):
-
-| Run name | Started | Outcome |
-|---|---|---|
-| `clever_boltzmann` | 2026-11-28 21:31 | ERR after 11 m 59 s |
-| `jolly_avogadro` | 2026-11-28 21:55 | ERR after 3 h 8 m; its finished tasks are the next run's cache |
-| `awesome_bassi` | 2026-11-29 15:23 | **OK**, completed 17:21:57 after 1 h 58 m. 15,703 succeeded, 28,650 cached, 424 retried after an OOM kill (see caveats). Its `CONSOLIDATE` tasks wrote the files copied here |
-
-Params: the `nextflow.config` defaults, no overrides.
-`assay_manifest = data/example/raw/proteingym/benchmark_manifest.csv` (`in_sweep`, 192 assays),
-`min_variants = 778` (384 budget + 384 holdout + 10 pool), `n_seeds = 10`, `holdout_size = 384`,
-`n_components = 10`, embeddings `embeddings_esm2_650M` (ESM2-650M, PCA-10), and the 11
-`condition_labels` below. Traces and reports:
-`mlde_prot/data/intermediate/nextflow/batch_size_finebatch_bo/pipeline_info/`.
+Params: the `nextflow.config` defaults, no overrides. `assay_manifest =
+data/example/raw/proteingym/benchmark_manifest.csv` (`in_sweep && in_prior`),
+`min_variants = 874` (384 holdout + 480 largest total budget + 10 pool), `n_seeds = 20`,
+`holdout_size = 384`, `n_components = 10`, embeddings `embeddings_esm2_650M`
+(ESM2-650M, PCA-10), RBF-kernel GP with UCB (`beta = 2.0`) and greedy top-`b` selection.
 
 ## Layout
 
@@ -60,79 +56,94 @@ finebatch_191/
 └── bo/
     ├── results_all_seeds.parquet       # 1 row per campaign
     ├── convergence_all_seeds.parquet   # 1 row per evaluation
-    └── SOURCE_SHA256SUMS               # sha256 of the 382 source files
+    └── SOURCE_SHA256SUMS               # sha256 of the 380 source files
 ```
 
 ## Design
 
-One method throughout — `plm_pca` (RBF GP on PCA-10 of ESM2-650M embeddings, UCB acquisition), the
-method used in the manuscript's miRFP670nano3 campaign — so the only thing that varies is the
-acquisition batch size. Every campaign spends exactly 384 evaluations, with `n_init = batch_size`
-and `n_iterations = 384/batch_size - 1`:
+One method throughout — `plm_pca` (RBF GP on PCA-10 of ESM2-650M embeddings, UCB,
+greedy top-`b`), the method used in the manuscript's miRFP670nano3 campaign — so the only
+things that vary are the initial-design size and the acquisition batch size.
 
-| `combo_label` | batch_size | n_iterations | evaluations |
-|---|---|---|---|
-| `plm_pca_iter47_batch8` | 8 | 47 | 384 |
-| `plm_pca_iter31_batch12` | 12 | 31 | 384 |
-| `plm_pca_iter23_batch16` | 16 | 23 | 384 |
-| `plm_pca_iter15_batch24` | 24 | 15 | 384 |
-| `plm_pca_iter11_batch32` | 32 | 11 | 384 |
-| `plm_pca_iter7_batch48` | 48 | 7 | 384 |
-| `plm_pca_iter5_batch64` | 64 | 5 | 384 |
-| `plm_pca_iter3_batch96` | 96 | 3 | 384 |
-| `plm_pca_iter2_batch128` | 128 | 2 | 384 |
-| `plm_pca_iter1_batch192` | 192 | 1 | 384 |
-| `plm_pca_iter0_batch384` | 384 | 0 | 384 |
+Two slices, `n_init` 24 and 96. In both, the **guided** budget is exactly 384
+evaluations, so a campaign's total is 408 or 480 and the number of guided rounds is
+`384 / b`. Each slice has one budget-matched pure-random control: 408 or 480 uniformly
+drawn variants, no surrogate, no acquisition.
 
-`plm_pca_iter0_batch384` has no BO round at all: it is 384 random draws, and the notebook uses it
-as the random reference arm.
+| Arm | `n_init` | `batch_size` | `n_iterations` | `n_evaluations` |
+|---|---|---|---|---|
+| `plm_pca_init24_iter48_batch8` … `plm_pca_init24_iter1_batch384` | 24 | 8, 12, 16, 24, 32, 48, 64, 96, 128, 192, 384 | 384/b | 408 |
+| `plm_pca_init96_iter48_batch8` … `plm_pca_init96_iter1_batch384` | 96 | as above | 384/b | 480 |
+| `plm_pca_random408` | 408 | 408 | 0 | 408 |
+| `plm_pca_random480` | 480 | 480 | 0 | 480 |
 
-191 assays x 11 schedules x 10 seeds (42-51) = 21,010 campaigns, and 21,010 x 384 = 8,067,840
-evaluation rows.
+Identify an arm by **`(n_init, batch_size)`**, never by the label string: the labels
+differ from the superseded sweep's. A random control is the row with `n_iterations == 0`,
+where the whole budget is the initial draw (`n_init == n_evaluations`, and `batch_size`
+repeats that budget).
 
-`bo/results_all_seeds.parquet` has 21,010 rows:
+190 assays x 24 arms x 20 seeds (42-61) = 91,200 campaigns and 40,492,800 evaluation rows
+(45,600 campaigns x 408 + 45,600 x 480).
 
-- `dataset`: ProteinGym `DMS_id`.
-- `combo_label`: schedule (one of the 11 above).
+`bo/results_all_seeds.parquet`:
+
+- `dataset`: ProteinGym `DMS_id`; `combo_label`, `batch_size`, `n_iterations`, `n_init`:
+  the arm; `seed`: 42-61.
 - `encoder_name`, `kernel_name`: `plm_pca` and `rbf` in every row.
-- `batch_size`, `n_iterations`, `n_init`: the schedule; `n_init == batch_size` throughout.
-- `seed`: 42-51.
-- `final_best`: best raw `DMS_score` found in the 384 evaluations.
-- `n_evaluations`: 384.
+- `final_best`: best raw `DMS_score` found in the campaign.
+- `n_evaluations`: 408 or 480.
 - `alpha_trajectory`: string column, `"[]"` in every row of this run.
 
-`bo/convergence_all_seeds.parquet` has 8,067,840 rows:
+`bo/convergence_all_seeds.parquet`:
 
-- `dataset`, `combo_label`, `seed`: campaign key (as above).
-- `eval_idx`: evaluation index within the campaign, 0-383.
-- `iteration`: 0 = the initial random draw (of `batch_size` variants), 1..`n_iterations` = BO rounds.
+- `dataset`, `combo_label`, `seed`: campaign key.
+- `eval_idx`: evaluation index within the campaign.
+- `iteration`: **0 = the initial random draw** of `n_init` variants, 1..`n_iterations` =
+  guided rounds of `batch_size`. The random controls have `iteration == 0` throughout.
 - `fitness_at_eval`: raw `DMS_score` of the variant evaluated at that step.
 - `best_so_far`: running maximum of `fitness_at_eval`.
 
+Per seed, 384 variants are removed as a holdout before BO, shared by every arm at that
+seed, so the candidate pool is `n_variants - 384`.
+
 ## Assay selection and exclusions
 
-The sweep ran on the 192 assays flagged `in_sweep` in mlde_prot's ProteinGym manifest
-(`data/example/raw/proteingym/benchmark_manifest.{csv,md}`). Vendored here are the **191** that are
-also `in_prior`, which is the set the baselines benchmark and the prior-informativeness figure
-report on; the parquets hold exactly these 191 and nothing to filter later.
+The sweep ran the assays flagged `in_sweep && in_prior` in mlde_prot's ProteinGym
+manifest that also have at least `min_variants = 874` variants. That is **190** — the
+shared landscape set, defined in `frp_mlde.data.vendor.selected_assays`, which the
+baselines benchmark and the prior-mean sweep now report on as well.
 
-The one assay dropped is **`SPG1_STRSG_Olson_2014`**, which the sweep ran successfully. It is
-excluded only because its ESM-IF zero-shot precompute for the prior-ranking pipeline timed out
-(`exclusion_reason = esmif-timeout`), which dropped it from that figure on 2026-11-29; it is left
-out here so all three simulation figures in the resubmission share the same 191 landscapes. This
-was a compute timeout in a pipeline the batch-size sweep does not use, **not** a quality problem
-with the landscape. The full exclusion table for the other 26 assays, with the manifest's reasons,
-is in `data/benchmark/baselines_191/README.md` and is not repeated here.
+Two assays are absent relative to the earlier 192-assay `in_sweep` set:
+
+- **`SPG1_STRSG_Olson_2014`** — `in_sweep` but not `in_prior`: its ESM-IF zero-shot
+  precompute timed out (`exclusion_reason = esmif-timeout`). A compute timeout, not a
+  quality problem with the landscape.
+- **`PIN1_HUMAN_Tsuboyama_2023_1I6C`** — 802 variants, below the 874 this sweep needs.
+  The sweep dropped it (logged at launch), and it is excluded from the other two figures
+  as well so all three share one landscape set. Recorded in
+  `frp_mlde.data.vendor.SHARED_EXCLUSIONS`.
+
+The full exclusion table for the remaining assays, with the manifest's reasons, is in
+`data/benchmark/README.md` and not repeated here.
 
 ## Known caveats
 
-From `.nextflow.log` of `awesome_bassi`. Nextflow counts 424 failed attempts, all exit status 137
-(out of memory), each retried with escalating memory until it succeeded. No task is missing and
-every campaign has 384 rows. The failures were concentrated on the three largest landscapes
-(counts are failed attempts): `SPG1_STRSG_Olson_2014` (221 — excluded here anyway),
-`HIS7_YEAST_Pokusaeva_2019` (166) and `PHOT_CHLRE_Chen_2023` (36).
-
-10 seeds, not the 25 of the 9-landscape predecessor: the sweep was launched at 10 seeds
-(192 assays x 11 schedules x 10 seeds = 21,120 runs) with the intention of topping up later by
-`-resume`. The top-up has not been run. The notebook's unit of replication is the assay, with the
-seed mean taken within each assay, so the 191 landscapes carry the precision.
+- 500 failed task attempts (0.8%), all retried to success with escalating memory. No task
+  is missing: the stacker checks every campaign's trace length against its
+  `n_evaluations`.
+- **Pool exhaustion.** The smallest landscapes in the set have a candidate pool of only a
+  few hundred variants after the 384-variant holdout, so a 408- or 480-evaluation
+  campaign consumes most of it and `final_best` saturates. The notebook computes the
+  pool fraction consumed per assay and reports the primary endpoints on the
+  non-saturating stratum, with the full set as a sensitivity analysis.
+- **Holdout ceiling.** With 384 variants held out per seed, the global optimum may not be
+  reachable, so endpoints are normalised to the per-(assay, seed) pool range, with
+  full-landscape normalisation as a sensitivity.
+- **Rounds/batch confound.** At a fixed guided budget, `b` and the number of rounds are
+  perfectly inversely coupled (`rounds = 384/b`); the experiment cannot attribute an
+  effect to batch size alone.
+- **Greedy batches.** Acquisition is greedy top-`b` UCB with no diversity penalty, so a
+  large batch is `b` near-duplicate points by construction.
+- **Control pairing.** The random control shares its first `n_init` variants with the BO
+  arms at the same seed (the draw is a permutation prefix of one seeded RNG). It is a
+  uniform random draw, and the pairing reduces variance, but the arms are not independent.

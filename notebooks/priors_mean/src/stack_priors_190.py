@@ -1,4 +1,4 @@
-"""Vendor the mlde_prot zero-shot prior-mean sweep into this repo, at 191 landscapes.
+"""Vendor the mlde_prot zero-shot prior-mean sweep into this repo, at 190 landscapes.
 
 The sweep (``mlde_prot/notebooks/priors_mean/nextflow_bo``) publishes one directory per
 assay holding ``results_all_seeds.csv`` and ``convergence_all_seeds.csv.gz``, and its
@@ -11,11 +11,12 @@ This script writes
     data/priors_mean/priors_191/scores/zero_shot_scores.parquet
     data/priors_mean/priors_191/scores/SOURCE_SHA256SUMS
 
-keeping only the 191 assays flagged ``in_sweep & in_prior`` in the ProteinGym benchmark
-manifest, so this figure reports on the same landscapes as the baselines benchmark
+keeping only the shared landscape set (:func:`frp_mlde.data.vendor.selected_assays`:
+the assays flagged ``in_sweep & in_prior`` in the ProteinGym benchmark manifest, less
+``SHARED_EXCLUSIONS``), so this figure reports on the same landscapes as the baselines benchmark
 (``data/benchmark/baselines_191``) and the batch-size sweep
-(``data/batch_size/finebatch_191``). The sweep ran 199 assays; the eight outside that
-intersection are dropped here.
+(``data/batch_size/finebatch_191``). The sweep ran 199 assays; the nine outside that
+set are dropped here.
 
 The score table is slimmed on the way in: the ``sequence`` column (most of the source
 file's 974 MB) is dropped, and each variant's oracle ``DMS_score`` is merged on ``mutant``
@@ -54,7 +55,7 @@ SOURCE_BO_DIR = MLDE_PROT_ROOT / "notebooks/priors_mean/results/bo"
 SOURCE_SCORES = MLDE_PROT_ROOT / "notebooks/priors_mean/results/precompute/zero_shot_scores.parquet"
 MANIFEST_CSV = MLDE_PROT_ROOT / "data/example/raw/proteingym/benchmark_manifest.csv"
 
-# The oracle is shared with the baselines benchmark: the same 191 assays, same files.
+# The oracle is shared with the baselines benchmark: the same landscapes, same files.
 ORACLE_DIR = REPO_ROOT / "data/benchmark/baselines_191/oracle"
 
 DEST_DIR = REPO_ROOT / "data/priors_mean/priors_191"
@@ -64,9 +65,9 @@ RESULTS_PARQUET = BO_DIR / "results_all_seeds.parquet"
 CONVERGENCE_PARQUET = BO_DIR / "convergence_all_seeds.parquet"
 SCORES_PARQUET = SCORES_DIR / "zero_shot_scores.parquet"
 
-N_ASSAYS = 191
+N_ASSAYS = 190
 N_CONDITIONS = 7
-N_SEEDS = 10
+N_SEEDS = 20
 N_EVALUATIONS = 384
 
 RESULTS_SCHEMA = pa.schema(
@@ -198,7 +199,7 @@ def stack_scores(assays: list[str], destination: Path) -> tuple[int, float]:
 
 
 def check_design(results: pd.DataFrame, convergence: pd.DataFrame) -> None:
-    """Fail unless the vendored copy is the complete 191 x 7 x 10 design."""
+    """Fail unless the vendored copy is the complete 190 x 7 x 20 design."""
     campaigns = N_ASSAYS * N_CONDITIONS * N_SEEDS
     if len(results) != campaigns:
         raise ValueError(f"results: {len(results)} rows, expected {campaigns}")
